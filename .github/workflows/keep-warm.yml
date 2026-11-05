@@ -1,23 +1,27 @@
-# Keeps the realtime relay from going to sleep.
+# Pings the realtime relay so a free hosting tier does not spin it down.
 #
-# Free hosting tiers spin a service down after a quiet spell, and the next
-# player to open a room waits out a cold start — ten seconds or more of a
-# screen that looks broken. The app now says "Waking the server" during that
-# window, but not waiting at all is better.
+# NOT SCHEDULED. It only runs when you start it by hand, from the Actions tab.
 #
-# Opt-in: set a repository variable named RELAY_HEALTH_URL to the relay's
-# health endpoint (e.g. https://your-service.onrender.com/api/health). With no
-# variable set this does nothing, so the workflow is safe to leave in place.
+# It used to run every 10 minutes. That worked for about four weeks, and then
+# GitHub stopped granting it a runner: each run failed in two seconds with no
+# runner assigned and no log, which is a refusal at the account level rather
+# than anything wrong with the script below. Every ten minutes it mailed out
+# another failure for a ping nobody was waiting on, so the schedule is gone.
 #
-# A paid tier that never sleeps is the alternative, and the better answer if
-# the game gets real use.
+# Before putting the schedule back, read the banner on a failed run — it names
+# the actual limit, which this file cannot fix. A paid tier that never sleeps
+# is the better answer anyway once the game gets real use; the app already
+# says "Waking the server" while a cold start finishes.
+#
+# To run it at all, set a repository variable named RELAY_HEALTH_URL to the
+# relay's health endpoint (Settings -> Secrets and variables -> Actions ->
+# Variables), e.g. https://your-service.onrender.com/api/health. With no
+# variable set it exits straight away.
 name: Keep the relay warm
 
 on:
-  schedule:
-    # Every 10 minutes. Free tiers typically sleep after 15 minutes idle, and
-    # GitHub's scheduler can run late, so the margin is deliberate.
-    - cron: '*/10 * * * *'
+  # Manual only. Re-adding a `schedule:` block here is what turns the
+  # every-10-minutes behaviour, and the failure mails, back on.
   workflow_dispatch:
 
 jobs:

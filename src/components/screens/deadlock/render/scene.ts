@@ -1,0 +1,456 @@
+/**
+ * One frame of the station.
+ *
+ * Painted back to front: space, the station, then everything standing on it
+ * sorted by how far down the screen its feet are, then the dark. The dark is a
+ * sheet with the player's line of sight cut out of it, so what you cannot see
+ * is a shape on the floor and not just a circle round you.
+ */
+import type { StationDoor, StationProp } from '../../../../data/stationMaps';
+import { WALL_HEIGHT } from '../../../../data/stationMaps';
+import { sightOutline } from '../../../../lib/station/geometry';
+import type { stationWorld } from '../../../../lib/station/world';
+import type { DeadlockView, Player } from '../../../../lib/types';
+import { consoleGlow, drawConsole, drawCore, drawProp, PROP_MARGIN } from './propArt';
+import { drawBody, drawCrew, drawGhost } from './crewArt';
+import { StationTiles } from './mapArt';
+
+type Ctx = CanvasRenderingContext2D;
+type World = typeof stationWorld;
+
+export interface SceneFacts {
+  myId: string;
+  alive: boolean;
+  impostor: boolean;
+  players: Record<string, Player>;
+  deadlock: DeadlockView;
+  calm: boolean;
+}
+
+/** World units to CSS pixels. Everyone gets a similar view, whatever the screen. */
+export function viewScale(width: number, height: number): number {
+  return Math.min(Math.max(width / 1280, height / 760), Math.min(width, height) / 540);
+}
+
+export class StationScene {
+  private tiles: StationTiles;
+  private sprites = new Map<string, { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
+  private spriteScale = 0;
+  private fog = document.createElement('canvas');
+  private stars: HTMLCanvasElement;
+  private cam = { x: 0, y: 0, set: false };
+  private doorClose = 0;
+  private lastSealed: string | null = null;
+  private alarm = 0;
+
+  constructor(private readonly world: World) {
+    this.tiles = new StationTiles(world.map, world.geo);
+    this.stars = paintStars();
+    // The floor stencils need the font, which may arrive after the first tile.
+    document.fonts?.ready.then(() => this.tiles.clear());
+  }
+
+  draw(ctx: Ctx, cssW: number, cssH: number, dpr: number, dt: number, time: number, facts: SceneFacts) {
+    const { world, cam } = this;
+    const { me } = world;
+    const scale = viewScale(cssW, cssH) * dpr;
+    const W = cssW * dpr;
+    const H = cssH * dpr;
+
+    // Camera: straight to the spot on a jump, otherwise a short trail behind.
+    const goX = me.x;
+    const goY = me.y - 24;
+    if (!cam.set || Math.hypot(goX - cam.x, goY - cam.y) > 420) {
+      cam.x = goX; cam.y = goY; cam.set = true;
+    } else {
+      const k = 1 - Math.exp(-dt * 9);
+      cam.x += (goX - cam.x) * k;
+      cam.y += (goY - cam.y) * k;
+    }
+    const left = cam.x - W / scale / 2;
+    const top = cam.y - H / scale / 2;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawSpace(ctx, W, H, dpr);
+    this.tiles.draw(ctx, left, top, scale, W, H);
+
+    ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    this.drawFloorSigns(ctx, facts, time);
+    this.drawStanding(ctx, facts, time, dt, scale, { left, top, right: left + W / scale, bottom: top + H / scale });
+    this.drawEffects(ctx);
+
+    if (facts.alive) this.drawDark(ctx, facts, scale, left, top, W, H);
+
+    ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    this.drawScan(ctx, facts);
+    this.drawNames(ctx, facts, scale, dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawArrows(ctx, facts, scale, left, top, W, H, dpr, time);
+    this.drawAlarm(ctx, facts, W, H, dt, time);
+  }
+
+  private drawSpace(ctx: Ctx, W: number, H: number, dpr: number) {
+    ctx.fillStyle = '#04070c';
+    ctx.fillRect(0, 0, W, H);
+    const size = this.stars.width * dpr * 0.75;
+    const ox = -(((this.cam.x * 0.22 * dpr) % size) + size) % size;
+    const oy = -(((this.cam.y * 0.22 * dpr) % size) + size) % size;
+    for (let y = oy; y < H; y += size) {
+      for (let x = ox; x < W; x += size) ctx.drawImage(this.stars, x, y, size, size);
+    }
+  }
+
+  /** Glows on the floor and wall that say "this one is yours". */
+  private drawFloorSigns(ctx: Ctx, facts: SceneFacts, time: number) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.4);
+    for (const { console: c, urgent } of this.world.targets()) {
+      const glow = urgent ? '#f87171' : consoleGlow(c);
+      const fy = c.mount === 'pad' ? c.y : c.y + 30;
+      ctx.strokeStyle = glow;
+      ctx.globalAlpha = 0.3 + pulse * 0.45;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(c.x, fy, 26 + pulse * 5, 13 + pulse * 2.5, 0, 0, 7); ctx.stroke();
+      if (c.mount === 'wall') {
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.roundRect(c.x - 39, c.y - 52, 78, 47, 7); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    const hud = this.world.hud;
+    if (facts.impostor && facts.alive) {
+      const here = this.world.map.vents.find(v => v.id === (this.world.vent ?? hud.ventId));
+      if (here) {
+        ctx.strokeStyle = `rgba(248,113,113,${0.5 + pulse * 0.4})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(here.x - 38, here.y - 27, 76, 53, 8); ctx.stroke();
+      }
+    }
+  }
+
+  private sprite(p: StationProp, scale: number) {
+    if (this.spriteScale !== scale) {
+      this.sprites.clear();
+      this.spriteScale = scale;
+    }
+    const key = `${p.kind}:${p.x}:${p.y}`;
+    let s = this.sprites.get(key);
+    if (!s) {
+      const m = PROP_MARGIN;
+      const x = p.x - m.side;
+      const y = p.y - p.h - m.above;
+      const w = p.w + m.side * 2;
+      const h = p.d + p.h + m.above + m.below;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(w * scale);
+      canvas.height = Math.ceil(h * scale);
+      const c = canvas.getContext('2d')!;
+      c.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+      drawProp(c, p);
+      s = { canvas, x, y, w: canvas.width / scale, h: canvas.height / scale };
+      this.sprites.set(key, s);
+    }
+    return s;
+  }
+
+  private drawStanding(
+    ctx: Ctx, facts: SceneFacts, time: number, dt: number, scale: number,
+    view: { left: number; top: number; right: number; bottom: number }
+  ) {
+    const { world } = this;
+    const { deadlock: dl } = facts;
+    const list: Array<{ y: number; draw: () => void }> = [];
+    const visible = (x: number, y: number, pad = 160) =>
+      x > view.left - pad && x < view.right + pad && y > view.top - pad && y < view.bottom + pad + 60;
+
+    for (const p of world.map.props) {
+      if (!visible(p.x + p.w / 2, p.y)) continue;
+      list.push({
+        y: p.y + p.d,
+        draw: () => {
+          if (p.kind === 'core') { drawCore(ctx, p, time, dl.sabotage?.kind === 'reactor'); return; }
+          const s = this.sprite(p, scale);
+          ctx.drawImage(s.canvas, s.x, s.y, s.w, s.h);
+        },
+      });
+    }
+    for (const c of world.map.consoles) {
+      if (c.mount === 'stand' && visible(c.x, c.y)) list.push({ y: c.y + 12, draw: () => drawConsole(ctx, c) });
+    }
+
+    // Doors slide shut and slide open again, so keep the last ones around.
+    const sealed = dl.sabotage?.kind === 'doors' ? dl.sabotage.roomId : null;
+    if (sealed) this.lastSealed = sealed;
+    this.doorClose = Math.max(0, Math.min(1, this.doorClose + (sealed ? dt * 6 : -dt * 4)));
+    if (this.doorClose > 0) {
+      for (const d of world.map.doors) {
+        if (d.roomId !== this.lastSealed) continue;
+        list.push({ y: d.y + d.h, draw: () => drawDoor(ctx, d, this.doorClose, time) });
+      }
+    }
+
+    for (const b of dl.bodies) {
+      if (!visible(b.x, b.y)) continue;
+      const shown = !facts.alive || world.inSight(b.x, b.y);
+      if (shown) list.push({ y: b.y - 6, draw: () => at(ctx, b.x, b.y, 1, () => drawBody(ctx, dl.colors[b.playerId] ?? 0, time)) });
+    }
+
+    for (const a of world.actors.values()) {
+      if (a.shown <= 0.01 || !visible(a.x, a.y)) continue;
+      const look = { suit: dl.colors[a.id] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
+      list.push({
+        y: a.y,
+        draw: () => at(ctx, a.x, a.y, a.shown, () => (a.ghost ? drawGhost(ctx, look) : drawCrew(ctx, look))),
+      });
+    }
+
+    if (!world.vent && world.seq >= 0) {
+      const { me } = world;
+      const look = { suit: dl.colors[facts.myId] ?? 0, face: me.face, gait: me.gait, action: me.action, time };
+      list.push({ y: me.y + 0.1, draw: () => at(ctx, me.x, me.y, 1, () => (facts.alive ? drawCrew(ctx, look) : drawGhost(ctx, look))) });
+    }
+
+    // Who the kill button is pointing at
+    const target = facts.impostor && facts.alive && world.hud.killId ? world.actors.get(world.hud.killId) : null;
+    if (target) {
+      list.push({
+        y: target.y - 0.5,
+        draw: () => {
+          ctx.strokeStyle = 'rgba(248,80,80,0.95)';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(target.x, target.y + 1, 25, 11, 0, 0, 7); ctx.stroke();
+        },
+      });
+    }
+
+    list.sort((a, b) => a.y - b.y);
+    for (const item of list) item.draw();
+  }
+
+  private drawEffects(ctx: Ctx) {
+    const now = Date.now();
+    for (const e of this.world.effects) {
+      const k = (now - e.at) / 900;
+      if (k > 1 || !(this.world.inSight(e.x, e.y))) continue;
+      if (e.kind === 'vent') {
+        ctx.strokeStyle = `rgba(200,220,235,${(1 - k) * 0.8})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(e.x, e.y, 24 + k * 50, 13 + k * 26, 0, 0, 7); ctx.stroke();
+        for (let i = 0; i < 7; i++) {
+          const a = i * 0.9;
+          ctx.fillStyle = `rgba(190,205,215,${(1 - k) * 0.4})`;
+          ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * k * 46, e.y - k * 30 + Math.sin(a) * k * 18, 6 + k * 7, 0, 7); ctx.fill();
+        }
+      } else {
+        for (let i = 0; i < 9; i++) {
+          const a = i * 0.7 + 0.3;
+          ctx.fillStyle = `rgba(200,30,42,${1 - k})`;
+          ctx.beginPath();
+          ctx.arc(e.x + Math.cos(a) * k * 48, e.y - 18 + Math.sin(a) * k * 26 + k * k * 24, 4.2 * (1 - k) + 1, 0, 7);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  private drawDark(ctx: Ctx, facts: SceneFacts, scale: number, left: number, top: number, W: number, H: number) {
+    const { world, fog } = this;
+    // Half size: softer edges for a quarter of the work.
+    const w = Math.ceil(W / 2);
+    const h = Math.ceil(H / 2);
+    if (fog.width !== w || fog.height !== h) { fog.width = w; fog.height = h; }
+    const f = fog.getContext('2d')!;
+    const blackout = facts.deadlock.sabotage?.kind === 'lights' && !facts.impostor;
+
+    f.setTransform(1, 0, 0, 1, 0, 0);
+    f.globalCompositeOperation = 'source-over';
+    f.clearRect(0, 0, w, h);
+    f.fillStyle = blackout ? 'rgba(2,4,7,0.965)' : 'rgba(3,6,10,0.83)';
+    f.fillRect(0, 0, w, h);
+
+    const { me, sight } = world;
+    const outline = sightOutline(world.geo, me.x, me.y, sight, world.shutNow());
+    const k = scale / 2;
+    f.setTransform(k, 0, 0, k, -left * k, -top * k);
+    const path = new Path2D();
+    for (let i = 0; i < outline.length; i += 2) {
+      if (i) path.lineTo(outline[i], outline[i + 1]); else path.moveTo(outline[i], outline[i + 1]);
+    }
+    path.closePath();
+
+    f.globalCompositeOperation = 'destination-out';
+    // Cut once at the floor and again up the wall, so a wall you can see the
+    // foot of shows its whole face, and so does anyone standing against it.
+    const steps = 7;
+    f.lineWidth = 9;
+    f.lineJoin = 'round';
+    for (let i = 0; i <= steps; i++) {
+      const up = (WALL_HEIGHT * i) / steps;
+      const g = f.createRadialGradient(me.x, me.y + up, sight * 0.5, me.x, me.y + up, sight);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(0.72, 'rgba(0,0,0,0.92)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      f.save();
+      f.translate(0, -up);
+      f.fillStyle = g;
+      f.fill(path);
+      if (i === 0 || i === steps) {
+        f.strokeStyle = g;
+        f.globalAlpha = 0.5;
+        f.stroke(path);
+      }
+      f.restore();
+    }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fog, 0, 0, w, h, 0, 0, w * 2, h * 2);
+  }
+
+  private drawScan(ctx: Ctx, facts: SceneFacts) {
+    const now = Date.now();
+    const { me } = this.world;
+    if (facts.deadlock.scanUntil > now) {
+      const k = (now % 1200) / 1200;
+      ctx.strokeStyle = `rgba(94,234,212,${(1 - k) * 0.5})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(me.x, me.y, 40 + k * 700, 30 + k * 560, 0, 0, 7); ctx.stroke();
+    }
+    for (const b of this.world.blips) {
+      const k = (now - b.at) / 1500;
+      ctx.fillStyle = `rgba(94,234,212,${(1 - k) * 0.95})`;
+      ctx.beginPath(); ctx.arc(b.x, b.y - 24, 7, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(94,234,212,${(1 - k) * 0.8})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(b.x, b.y - 24, 9 + k * 24, 0, 7); ctx.stroke();
+    }
+  }
+
+  private drawNames(ctx: Ctx, facts: SceneFacts, scale: number, dpr: number) {
+    const { world } = this;
+    const px = 13.5 * dpr;
+    ctx.font = `600 ${px / scale}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = (3.6 * dpr) / scale;
+    const label = (id: string, x: number, y: number, alpha: number, colour: string) => {
+      const name = facts.players[id]?.name;
+      if (!name || alpha <= 0.02) return;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = 'rgba(3,8,12,0.85)';
+      ctx.fillStyle = colour;
+      ctx.strokeText(name, x, y);
+      ctx.fillText(name, x, y);
+      ctx.globalAlpha = 1;
+    };
+    for (const a of world.actors.values()) {
+      const mate = facts.deadlock.teammates.includes(a.id);
+      label(a.id, a.x, a.y - 86, a.shown * (a.ghost ? 0.7 : 1), mate ? '#ff8080' : '#eef6f4');
+    }
+    if (!world.vent && world.seq >= 0) label(facts.myId, world.me.x, world.me.y - 86, 1, facts.impostor ? '#ff8080' : '#a7f3d0');
+  }
+
+  /** Pointers at the edge of the screen for things you are needed at. */
+  private drawArrows(
+    ctx: Ctx, facts: SceneFacts, scale: number, left: number, top: number, W: number, H: number, dpr: number, time: number
+  ) {
+    if (facts.impostor && facts.alive) return;
+    const cx = (this.world.me.x - left) * scale;
+    const cy = (this.world.me.y - 24 - top) * scale;
+    const targets = this.world.targets();
+    for (const { console: c, urgent } of targets) {
+      const x = (c.x - left) * scale;
+      const y = (c.y - top) * scale;
+      const inset = 60 * dpr;
+      if (x > inset && x < W - inset && y > inset && y < H - inset) continue;
+      const a = Math.atan2(y - cy, x - cx);
+      // On an ellipse inside the screen, clear of the buttons in the corners.
+      const rx = Math.min(W * 0.36, 430 * dpr);
+      const ry = Math.min(H * 0.34, 300 * dpr);
+      const px = cx + Math.cos(a) * rx;
+      const py = cy + Math.sin(a) * ry;
+      const beat = urgent ? 1 + 0.14 * Math.sin(time * 8) : 1;
+      const s = (urgent ? 13 : 8) * dpr * beat;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(a);
+      ctx.fillStyle = urgent ? '#f87171' : 'rgba(251,191,36,0.75)';
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 2 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.25, 0); ctx.lineTo(-s * 0.8, s); ctx.lineTo(-s * 0.3, 0); ctx.lineTo(-s * 0.8, -s);
+      ctx.closePath();
+      ctx.stroke(); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawAlarm(ctx: Ctx, facts: SceneFacts, W: number, H: number, dt: number, time: number) {
+    const on = facts.deadlock.sabotage?.kind === 'reactor';
+    this.alarm = Math.max(0, Math.min(1, this.alarm + (on ? dt * 3 : -dt * 3)));
+    if (this.alarm <= 0) return;
+    const beat = facts.calm ? 0.6 : 0.5 + 0.5 * Math.sin(time * 5.2);
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) * 0.56);
+    g.addColorStop(0, 'rgba(220,38,38,0)');
+    g.addColorStop(1, `rgba(220,38,38,${0.42 * beat * this.alarm})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function at(ctx: Ctx, x: number, y: number, alpha: number, draw: () => void) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = alpha;
+  draw();
+  ctx.restore();
+}
+
+/** Two halves meeting in the middle. */
+function drawDoor(ctx: Ctx, d: StationDoor, k: number, time: number) {
+  const H = WALL_HEIGHT;
+  const light = Math.sin(time * 7) > 0 ? '#f87171' : '#7f1d1d';
+  if (d.w > d.h) {
+    const half = (d.w / 2) * k;
+    for (const x of [d.x, d.x + d.w - half]) {
+      ctx.fillStyle = '#2f3d49';
+      ctx.fillRect(x, d.y + d.h - H, half, H);
+      ctx.fillStyle = '#5b6f7f';
+      ctx.fillRect(x, d.y - H, half, d.h);
+      ctx.fillStyle = 'rgba(233,185,73,0.85)';
+      ctx.fillRect(x, d.y + d.h - 24, half, 5);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(x, d.y + d.h - 8, half, 8);
+    }
+    ctx.fillStyle = light;
+    ctx.fillRect(d.x + d.w / 2 - 4, d.y + d.h - H + 10, 8, 8);
+  } else {
+    const half = (d.h / 2) * k;
+    for (const y of [d.y, d.y + d.h - half]) {
+      ctx.fillStyle = '#5b6f7f';
+      ctx.fillRect(d.x, y - H, d.w, half);
+      ctx.fillStyle = '#2f3d49';
+      ctx.fillRect(d.x, y - H + half, d.w, H);
+      ctx.fillStyle = 'rgba(233,185,73,0.85)';
+      ctx.fillRect(d.x + d.w / 2 - 2.5, y - H + 2, 5, Math.max(0, half - 4));
+    }
+    ctx.fillStyle = light;
+    ctx.fillRect(d.x + d.w / 2 - 4, d.y + d.h / 2 - H - 4, 8, 8);
+  }
+}
+
+function paintStars(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 640;
+  const ctx = c.getContext('2d')!;
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 240; i++) {
+    ctx.fillStyle = `rgba(${200 + rnd() * 55},${215 + rnd() * 40},255,${0.15 + rnd() * 0.65})`;
+    const s = rnd() < 0.08 ? 2.4 : 1.2;
+    ctx.fillRect(rnd() * 640, rnd() * 640, s, s);
+  }
+  return c;
+}

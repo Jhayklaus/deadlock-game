@@ -95,7 +95,7 @@ const MODES: ModeCard[] = [
     name: 'DEADLOCK',
     tagline: 'Station Crisis',
     description:
-      'Move around a dead station, run your tasks, and watch your back. Impostors kill quietly — find a body and call everyone together.',
+      'Walk a dead space station in real time. Finish your tasks, stay in sight of a friend, and report any body you find. Someone aboard is an impostor.',
     icon: <Radar size={22} />,
     accent: 'text-emerald-400',
     tint: 'bg-emerald-500/10',

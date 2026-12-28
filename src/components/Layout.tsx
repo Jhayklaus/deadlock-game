@@ -1,6 +1,5 @@
 import { ReactNode } from 'react';
 import { useGameStore } from '../lib/store';
-import { networkManager } from '../lib/network';
 import Timer from './Timer';
 import CheatSheet from './CheatSheet';
 import { HowToPlayButton } from './ModeGuide';
@@ -8,7 +7,8 @@ import { VoiceRoomBar } from './VoiceRoom';
 import VoiceControl from './VoiceControl';
 import SoundToggle from './SoundToggle';
 import ConnectionBadge from './ConnectionBadge';
-import { LogOut, AlertTriangle, X, Crown } from 'lucide-react';
+import ExitButton from './ExitButton';
+import { AlertTriangle, X, Crown } from 'lucide-react';
 import type { GameModeId } from '../lib/types';
 
 /**
@@ -107,24 +107,7 @@ export default function Layout({ children }: LayoutProps) {
           {uiScreen !== 'mode_picker' && gameMode === 'classic_mafia' && <CheatSheet />}
 
           {showExitButton && (
-            <button
-              onClick={() => {
-                if (confirm('Are you sure you want to exit?')) {
-                  networkManager.disconnect();
-                  localStorage.removeItem('tno-game-storage');
-                  // Go to the root rather than reloading: the current URL is
-                  // an invite link, and reloading it would rejoin the room
-                  // the player just chose to leave.
-                  window.location.href = '/';
-                }
-              }}
-              className="grid h-11 w-11 place-items-center rounded-xl text-ink-muted
-                transition-colors hover:bg-danger/10 hover:text-danger"
-              title="Exit Game"
-              aria-label="Exit game"
-            >
-              <LogOut size={18} />
-            </button>
+            <ExitButton />
           )}
         </div>
       </header>

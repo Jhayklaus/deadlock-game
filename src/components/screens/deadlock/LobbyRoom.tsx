@@ -8,11 +8,14 @@ import { Users, Play, Bot, Crown, X, Radar } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Badge';
+import CrewPortrait from './CrewPortrait';
+import { useSuits } from './useSuits';
 
 export default function LobbyRoom() {
   const {
     myId, players, isHost, startGame, addBot, kickPlayer, playerCount, minPlayers, canStart,
   } = useLobbyState();
+  const suits = useSuits();
 
   return (
     <div className="w-full max-w-7xl mx-auto space-y-5 animate-in fade-in duration-500 pb-28 lg:pb-0">
@@ -54,13 +57,8 @@ export default function LobbyRoom() {
                     : 'bg-base/40 border-edge/50 hover:border-edge'
                 )}>
                   <div className="flex items-center gap-3">
-                    <div className={clsx(
-                      'w-9 h-9 rounded-lg grid place-items-center font-bold border',
-                      player.id === myId
-                        ? 'bg-accent/20 text-accent border-accent/40'
-                        : 'bg-surface text-ink-muted border-edge/60'
-                    )}>
-                      {player.name.charAt(0).toUpperCase()}
+                    <div className="grid h-14 w-11 shrink-0 place-items-center">
+                      <CrewPortrait suit={suits[player.id]} size={54} />
                     </div>
                     <div>
                       <span className="text-sm font-semibold text-ink block leading-tight">{player.name}</span>

@@ -1,5 +1,6 @@
-// package.json sets "type": "module", so this config is ESM — the plugin is
+// package.json sets "type": "module", so this config is ESM — the plugins are
 // imported rather than require()'d.
+import plugin from 'tailwindcss/plugin';
 import tailwindcssAnimate from 'tailwindcss-animate';
 
 /** @type {import('tailwindcss').Config} */
@@ -90,9 +91,15 @@ export default {
         'breathe': 'breathe 4s ease-in-out infinite',
         'shake': 'shake 0.4s ease-in-out',
         'flip-in': 'flipIn 0.6s cubic-bezier(0.16, 1, 0.3, 1)',
+        // Deadlock: tumbling out of the airlock.
+        'eject': 'eject 6.5s linear both',
         'sweep': 'sweep 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite',
       },
       keyframes: {
+        eject: {
+          '0%': { transform: 'translateX(-20vw) rotate(0deg)' },
+          '100%': { transform: 'translateX(110vw) rotate(560deg)' },
+        },
         fadeIn: {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
@@ -161,5 +168,7 @@ export default {
     // that 24 components already reference. Without it those 65 class usages
     // silently did nothing.
     tailwindcssAnimate,
+    // A phone held sideways: plenty of width, almost no height.
+    plugin(({ addVariant }) => addVariant('sideways', '@media (max-height: 500px) and (orientation: landscape)')),
   ],
 }

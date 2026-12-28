@@ -192,7 +192,9 @@ export async function getBotDayVote(
   gameMode: string = 'classic_mafia',
   myPayload?: Record<string, unknown>,
   /** What this bot has privately been told so far. */
-  notes: ReadonlyArray<string> = []
+  notes: ReadonlyArray<string> = [],
+  /** Decides from evidence when there is no AI, for modes that keep some. */
+  decideLocally?: () => PlayerId | null
 ): Promise<PlayerId | null> {
   const alivePlayers = Object.values(players).filter(p => p.isAlive && p.id !== botId);
   if (alivePlayers.length === 0) return null;
@@ -215,6 +217,10 @@ export async function getBotDayVote(
     roleContext = 'You are a COMMON player. You know the common word. Vote for anyone who gives clues that don\'t match the word.';
   } else if (modeRole === 'frequency_spy') {
     roleContext = 'You are the FREQUENCY SPY. Your number differs from the group. Vote to deflect suspicion — pick someone whose clues seem slightly off.';
+  } else if (modeRole === 'station_impostor') {
+    roleContext = 'You are an IMPOSTOR on the station. Vote for a crew member the table already suspects. Never vote for a fellow impostor. If nobody is under suspicion, SKIP rather than draw attention.';
+  } else if (modeRole === 'station_crew') {
+    roleContext = 'You are CREW. Vote on what you SAW: anyone you watched kill or vent, then whoever was last with the victim or near the body, then whoever\'s story does not match your notes. If you have none of that, SKIP. Voting out crew helps the impostors.';
   } else if (modeRole === 'frequency_civilian') {
     roleContext = 'You are a FREQUENCY CIVILIAN. Your number is close to the group. Vote for the player whose clues seem most off-frequency.';
   }
@@ -250,6 +256,7 @@ export async function getBotDayVote(
 
   // No AI, or it produced nothing usable. Decide locally — a bot that always
   // abstains makes the whole game a chain of skipped votes.
+  if (decideLocally) return decideLocally();
   return fallbackDayVote(botId, alivePlayers, allRoles);
 }
 
@@ -346,7 +353,9 @@ export async function getBotChat(
   /** Round number, so bots can refer to what happened earlier. */
   round = 1,
   /** What this bot has privately been told so far. */
-  notes: ReadonlyArray<string> = []
+  notes: ReadonlyArray<string> = [],
+  /** Something true to say when there is no AI to phrase it. */
+  sayLocally?: () => string | null
 ): Promise<string | null> {
   const botName = players[botId]?.name || 'Bot';
   const personality = botPersonalities.get(botName) || 'neutral';
@@ -358,8 +367,9 @@ export async function getBotChat(
   const deadPlayers = Object.values(players).filter(p => !p.isAlive).map(p => p.name).join(', ');
   const alivePlayers = Object.values(players).filter(p => p.isAlive).map(p => p.name).join(', ');
 
-  // 30% chance to speak if not prompted (to avoid spam)
-  if (Math.random() > 0.3) return null;
+  // 30% chance to speak if not prompted (to avoid spam). On the station the
+  // meeting is the only time anyone can talk, so bots are quicker to.
+  if (Math.random() > (gameMode === 'deadlock' ? 0.7 : 0.3)) return null;
 
   // Role Honesty Logic
   let roleInstruction = "Don't reveal your exact role unless necessary.";
@@ -411,14 +421,16 @@ export async function getBotChat(
       }
     } else if (gameMode === 'deadlock') {
       if (effectiveRole === 'station_impostor') {
-        roleInstruction = "You are an IMPOSTOR on the station. You kill quietly and sabotage. " +
-          "In this meeting, account for where you were without admitting anything, and push " +
-          "suspicion onto someone who cannot prove where they were.";
-        terminologyNote = "rooms, tasks, sabotage, body, meeting, vent";
+        roleInstruction = "You are an IMPOSTOR on the station. You kill quietly, use the vents and " +
+          "sabotage. In this meeting, stick to the story in your notes, and push suspicion onto " +
+          "someone who cannot prove where they were. Never admit to being where you killed.";
+        terminologyNote = "room and hall names, consoles, sabotage, body, meeting, vent, scan";
       } else {
-        roleInstruction = "You are CREW on the station. Say where you were, which task you were " +
-          "running, and who you saw there. Compare that against what others claim.";
-        terminologyNote = "rooms, tasks, sabotage, body, meeting";
+        roleInstruction = "You are CREW on the station. Your notes are what you personally saw this " +
+          "round. If you saw a kill or someone use a vent, say it first and name them. Otherwise say " +
+          "where you were, who you passed and who was last with the victim, and point out any claim " +
+          "that does not match your notes. Never invent a sighting.";
+        terminologyNote = "room and hall names, consoles, sabotage, body, meeting, vent, scan";
       }
     } else {
       // Classic mafia. Every role gets its own guidance — telling a Detective
@@ -474,6 +486,8 @@ export async function getBotChat(
 
   // Without AI, say something plausible rather than nothing — a lobby of
   // silent bots reads as broken.
+  const known = sayLocally?.();
+  if (known) return known;
   return fallbackChatLine(phase);
 }
 

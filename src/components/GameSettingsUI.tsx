@@ -98,30 +98,32 @@ export default function GameSettingsUI() {
             <div className="space-y-2">
               <label className="text-xs text-ink-muted font-bold uppercase">Impostors</label>
               <div className="flex gap-2">
-                {Array.from({ length: Math.min(3, maxImpostors) }, (_, i) => i + 1).map(n => (
+                {Array.from({ length: Math.min(3, maxImpostors) + 1 }, (_, i) => i).map(n => (
                   <button
                     key={n}
                     onClick={() => networkManager.updateSettings({ ...settings, deadlockImpostors: n })}
                     className={clsx(
                       'flex-1 h-10 rounded-xl border text-sm font-semibold transition-all active:scale-[0.97]',
-                      (settings.deadlockImpostors ?? 1) === n
+                      (settings.deadlockImpostors ?? 0) === n
                         ? 'bg-accent text-base border-accent'
                         : 'bg-surface/60 border-edge/60 text-ink-muted hover:text-ink hover:border-edge'
                     )}
                   >
-                    {n}
+                    {n === 0 ? 'Auto' : n}
                   </button>
                 ))}
               </div>
               <p className="text-[11px] text-ink-muted">
-                {playerCount < 5
+                {!settings.deadlockImpostors
+                  ? 'One up to 8 players, two from 9.'
+                  : playerCount < 5
                   ? 'Add more players to unlock higher counts.'
                   : `Up to ${Math.min(3, maxImpostors)} with ${playerCount} players.`}
               </p>
             </div>
 
             {([
-              { label: 'Tasks each', key: 'deadlockTasks', min: 1, max: 6, step: 1, unit: '' },
+              { label: 'Tasks each', key: 'deadlockTasks', min: 1, max: 10, step: 1, unit: '' },
               { label: 'Kill cooldown', key: 'deadlockKillCooldown', min: 10, max: 60, step: 5, unit: 's' },
               { label: 'Sabotage cooldown', key: 'deadlockSabotageCooldown', min: 15, max: 90, step: 5, unit: 's' },
             ] as const).map(t => (

@@ -4,6 +4,8 @@ import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
 import { Trophy, Skull, RotateCcw, Crosshair, Wrench } from 'lucide-react';
 import { didIWin } from '../../../lib/winner';
+import CrewPortrait from './CrewPortrait';
+import { useSuits } from './useSuits';
 
 export default function GameOver() {
   const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, allModeRoles, myId, isHost } =
@@ -17,6 +19,7 @@ export default function GameOver() {
       isHost: state.myId === state.hostId,
     }));
 
+  const colors = useSuits();
   const impostorsWon = modeWinnerId === 'impostor';
   const iWon = didIWin(modeWinnerId, allModeRoles, myId);
 
@@ -47,11 +50,16 @@ export default function GameOver() {
             {Object.values(players).map(p => {
               const wasImpostor = allModeRoles[p.id] === 'station_impostor';
               return (
-                <li key={p.id} className="flex items-center justify-between gap-3 text-sm">
+                <li key={p.id} className="flex items-center gap-3 text-sm">
+                  <span className="grid w-11 shrink-0 place-items-center">
+                    {p.isAlive
+                      ? <CrewPortrait suit={colors[p.id] ?? 0} size={44} />
+                      : <CrewPortrait suit={colors[p.id] ?? 0} size={22} pose="body" />}
+                  </span>
                   <span className={p.isAlive ? 'text-ink' : 'text-ink-muted line-through'}>
                     {p.name}
                   </span>
-                  <span className={`flex items-center gap-1.5 text-xs ${
+                  <span className={`ml-auto flex items-center gap-1.5 text-xs ${
                     wasImpostor ? 'text-danger' : 'text-ink-muted'
                   }`}>
                     {wasImpostor ? <Crosshair size={12} /> : <Wrench size={12} />}

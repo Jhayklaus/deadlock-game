@@ -1,4 +1,5 @@
 import type { GameModeId } from './types';
+import { describeConsole } from '../data/stationMaps';
 
 /**
  * What each mode actually is, written for the bots.
@@ -88,18 +89,21 @@ export const MODE_BRIEFINGS: Record<GameModeId, ModeBriefing> = {
 
   deadlock: {
     premise:
-      'A station game on a flat 2D map. Players click to move one room at a time ' +
-      'along connecting corridors, run console tasks, and watch each other. ' +
-      'Impostors kill quietly and trigger sabotage. Finding a body calls everyone ' +
-      'into a meeting, and the meeting is a text discussion followed by a vote.',
+      'A station you walk around in real time, seen from above. Crew walk to ' +
+      'consoles and do short jobs. Impostors kill anyone they catch alone, travel ' +
+      'through floor vents, and break things: the lights, a room\'s doors, or the ' +
+      'reactor. You only see what is in your line of sight. Finding a body, or ' +
+      'pressing the button in the Atrium, calls everyone into a meeting: a text ' +
+      'discussion, then a vote. Rooms: Bridge, Comms, Quarters, Atrium, Storage, ' +
+      'Medbay, Engineering, Reactor, Airlock, with halls between them.',
     notThis:
-      'It is not a 3D game and nothing happens in real time during a meeting — ' +
-      'while you are talking, nobody is moving. You only know where someone was ' +
-      'if you were in the same room. Do not describe running, chasing, or seeing ' +
-      'across the station.',
+      'Nobody moves during a meeting. There are no cameras, no logs and no night ' +
+      'phase, and nobody can check a role. The crew\'s scan shows movement, never ' +
+      'who. You know only what your notes say you saw: do not claim to have seen ' +
+      'anything else.',
     speak:
-      'Say which room you were in and what you were doing, who was with you, and ' +
-      'whether that matches what they claim.',
+      'Be concrete: which room, which console, who you passed, how long before the ' +
+      'meeting. A time and a place beat an opinion.',
   },
 };
 
@@ -153,9 +157,9 @@ export function secretBrief(
     case 'deadlock': {
       const tasks = (p.tasks as string[] | undefined) ?? [];
       return roleId === 'station_impostor'
-        ? 'You are an impostor. You cannot complete tasks — your task list is a cover story. ' +
+        ? 'You are an impostor. You cannot complete tasks. Standing at a console is a cover story. ' +
           'Account for your movements plausibly and cast doubt elsewhere.'
-        : `Your assigned task rooms are: ${tasks.length ? tasks.join(', ') : 'none yet'}. ` +
+        : `Your jobs this game: ${tasks.length ? tasks.map(t => describeConsole(t)).join('; ') : 'none yet'}. ` +
           'Say honestly where you were and what you were doing.';
     }
 

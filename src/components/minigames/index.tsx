@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { Cable, Brain, KeyRound } from 'lucide-react';
 
@@ -182,6 +182,19 @@ function KeypadTask({ onDone }: { onDone: () => void }) {
     }
   };
 
+  // A number pad on screen that ignores the one under your hand feels broken.
+  const latest = useRef(press);
+  latest.current = press;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      if (/^[0-9]$/.test(e.key) && !e.repeat) latest.current(e.key);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <div className="flex flex-col items-center gap-3">
       <div className="text-center">
@@ -200,8 +213,12 @@ function KeypadTask({ onDone }: { onDone: () => void }) {
           <button
             key={d}
             onClick={() => press(d)}
-            className="w-11 h-11 rounded-lg border border-edge/60 bg-surface/60 text-ink
-              font-mono hover:border-accent/50 hover:bg-accent/10 transition-colors active:scale-95"
+            aria-label={`Key ${d}`}
+            className={clsx(
+              'w-11 h-11 rounded-lg border border-edge/60 bg-surface/60 text-ink',
+              'font-mono hover:border-accent/50 hover:bg-accent/10 transition-colors active:scale-95',
+              d === '0' && 'col-start-2'
+            )}
           >
             {d}
           </button>

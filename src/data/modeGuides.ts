@@ -324,20 +324,21 @@ const deadlock: ModeGuide = {
       icon: 'users',
       title: 'A station and a problem',
       body:
-        'Everyone is aboard a dead station. Most of you are Crew, with repairs to run. One or two are Impostors, who are here to kill the rest of you quietly. Nobody knows who is who.',
+        'Everyone is aboard Meridian Station, and it is falling apart. Most of you are Crew, with repairs to finish. One or more of you are Impostors, who are here to kill the rest. Nobody else knows who.',
     },
     {
       icon: 'repeat',
-      title: 'Moving around',
+      title: 'Walking around',
       body:
-        'Click any room connected to yours to walk there. You can see who else is in a room from the dots on the map, so where you go is public \u2014 and so is who you were alone with.',
+        'You walk your own character, live, and so does everyone else. You can only see as far as your line of sight: not through walls, not round corners. On a phone, drag your thumb anywhere on the left half of the screen to walk, and use the buttons on the right.',
       example: {
-        label: 'Reading the map',
+        label: 'Keys',
         lines: [
-          'Dots      \u2014  players standing in that room',
-          'Ringed dot\u2014  that is you',
-          'Amber dot \u2014  one of your tasks is in there',
-          'Red cross \u2014  a body nobody has reported yet',
+          'WASD or arrows \u2014  walk',
+          'E or Space     \u2014  use what is in front of you',
+          'R              \u2014  report a body',
+          'M or Tab       \u2014  map',
+          'Esc            \u2014  close whatever is open',
         ],
       },
     },
@@ -345,52 +346,67 @@ const deadlock: ModeGuide = {
       icon: 'key',
       title: 'Run your tasks',
       body:
-        'Each of you is dealt three tasks in specific rooms. Go to the room, open the console, finish the job. Impostors get a task list too \u2014 theirs does nothing, but standing at a console is good cover, and doing nothing all game is what gets people caught.',
-    },
-    {
-      icon: 'skull',
-      title: 'Killing, and being seen',
-      body:
-        'An Impostor can kill anyone standing in the same room, then has to wait out a cooldown before killing again. The body stays where it fell. The real danger is a third person walking in \u2014 or noticing that you and the victim were last seen together.',
+        'Your tasks are listed on the left, and yellow arrows point the way. Walk to the console, press E and solve the puzzle. You cannot see who is walking up behind you while you do. Every finished task fills the bar the whole crew shares.',
     },
     {
       icon: 'eye',
-      title: 'Sabotage',
+      title: 'Crew ability: motion scan',
       body:
-        'Impostors do not run tasks. Instead they break the station: cut the lights so nobody can see past their own room, seal the doors of the room they are standing in, or trigger a reactor meltdown. The reactor is the dangerous one \u2014 if no crewmate reaches it in time, the crew lose outright, so it drags everyone away from whatever they were doing.',
+        'Press F to scan. For six seconds you see a blip for everyone moving nearby, even through walls and inside the vents. It never says who they are, and it takes 40 seconds to recharge.',
+    },
+    {
+      icon: 'skull',
+      title: 'Impostor abilities',
+      body:
+        'Impostors see further than the crew, and can kill anyone they get close to. The body stays where it falls until somebody finds it. Vents are the quick way out: climb in, crawl to a room it connects to, climb out. Being seen doing it gives you away.',
       example: {
-        label: 'What each one does',
+        label: 'Keys',
         lines: [
-          'Lights   \u2014  nobody sees other rooms. Fix in Engineering',
-          'Doors    \u2014  seals the saboteur\u2019s room. Lapses on its own',
-          'Reactor  \u2014  crew lose if nobody reaches it. Fix in the Reactor',
+          'Q      \u2014  kill',
+          'V      \u2014  climb into a vent, or out of it',
+          'A / D  \u2014  crawl to the next vent',
+          'E      \u2014  pretend to do a task',
         ],
       },
     },
     {
       icon: 'eye',
-      title: 'The shafts',
+      title: 'Sabotage',
       body:
-        'Impostors can also use the maintenance shafts, which join rooms that are nowhere near each other on foot. It is the fastest way across the station and the easiest way to be caught \u2014 arriving somewhere you could not possibly have walked from is exactly what the crew is watching for.',
+        'Impostors can also break the station with 1, 2 and 3, or from the map, where they can seal any room. Only one thing can be broken at a time.',
+      example: {
+        label: 'What each one does',
+        lines: [
+          'Lights   \u2014  the crew can barely see. Fix it in Engineering',
+          'Doors    \u2014  a room is sealed for 12 seconds',
+          'Reactor  \u2014  the crew lose in 45 seconds. Fix it in the Reactor',
+        ],
+      },
     },
     {
       icon: 'vote',
-      title: 'Calling everyone together',
+      title: 'Meetings',
       body:
-        'Find a body and you can report it. You can also call one emergency meeting per game from anywhere, for when something is obviously wrong. Either way everyone is pulled back to the bridge and you argue it out and vote \u2014 exactly like a round of Mafia. Nothing is recorded for you: what you saw on the map before the meeting is all the evidence there is, so pay attention while you are out there. Then it is back to the station.',
+        'Find a body and press R to report it. You can also press the red button in the Atrium, once each per game. Everyone stops, talks it over and votes on who to throw out of the airlock. Nothing is written down for you: what you saw out there is the evidence.',
+    },
+    {
+      icon: 'users',
+      title: 'If you die',
+      body:
+        'You become a ghost, and you are told who killed you. Ghosts walk through walls, see everything, and can talk to each other but not to the living. Finish your tasks, because they still count. A dead Impostor can still sabotage.',
     },
     {
       icon: 'trophy',
       title: 'How it ends',
       tone: 'win',
       body:
-        'The Crew win by voting out every Impostor \u2014 or by finishing every task on the station, without catching anyone at all. The Impostors win once they match the number of Crew still alive.',
+        'The Crew win by voting out every Impostor, or by finishing every task on the station. The Impostors win once there are as many of them as there are Crew, or if the reactor melts down.',
     },
     {
       icon: 'lightbulb',
       title: 'Tips for your first game',
       body:
-        'As Crew, do your tasks where people can see you \u2014 an alibi is worth more than speed, and the task bar is a win condition the Impostors cannot touch. Try not to be the last person alone with anybody. As an Impostor, kill where nobody is heading and leave before the body is found; the hardest question to answer in a meeting is simply "where were you?".',
+        'As Crew, do not be the last person alone with anybody, and remember who you passed and where. As an Impostor, stand at consoles so you look busy, kill where nobody is heading, and leave before the body is found. The hardest question in any meeting is \u201cwhere were you?\u201d.',
     },
   ],
 };

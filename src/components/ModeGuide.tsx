@@ -249,6 +249,12 @@ export function HowToPlayButton({ modeId, autoOpenInLobby }: { modeId: GameModeI
     setAutoShown(true);
   }, [autoOpenInLobby, autoShown, modeId]);
 
+  // One that opened by itself must not sit on top of the game once it starts:
+  // the first thing it would hide is the player's own role.
+  useEffect(() => {
+    if (!autoOpenInLobby) setIsOpen(false);
+  }, [autoOpenInLobby]);
+
   // A different mode gets its own first-time showing.
   useEffect(() => setAutoShown(false), [modeId]);
 

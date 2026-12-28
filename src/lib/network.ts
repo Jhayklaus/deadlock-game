@@ -7,14 +7,18 @@ import { generateBotName, getBotNightAction, getBotDayVote, getBotChat } from '.
 import { soundManager } from './sound';
 import { getMode } from '../modes/registry';
 import { resolveNight, emptyNightActions, ABILITY_CHARGES } from './nightResolution';
-import { isAdjacent, isVentConnected, SPAWN_ROOM, getRoom } from '../data/deadlockMap';
-import type { ActiveSabotage, SabotageKind, ConnectionState } from './types';
-import { KILL_COOLDOWN_SECONDS, SABOTAGE_COOLDOWN_SECONDS, SABOTAGE_DURATIONS, SABOTAGE_FIX_ROOM } from '../modes/deadlock';
+import type { SabotageKind, ConnectionState } from './types';
+import { StationHost } from './station/host';
+import type { StationState } from './station/state';
+import { stationWorld } from './station/world';
 import type { NightActions } from './nightResolution';
 // Side-effect import: registers all game modes into the registry
 import '../modes/index';
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
+
+/** Where a host keeps the running game across a refresh of its own page. */
+const HOST_SNAPSHOT_KEY = 'tno-host-snapshot';
 
 function generateShortId(): string {
   // Generate a random 6-character alphanumeric string
@@ -110,6 +114,7 @@ class NetworkManager {
   /** Safety net for phase timers that a throttled tab never fired. */
   private phaseWatchdog: ReturnType<typeof setInterval> | null = null;
   private onVisible: (() => void) | null = null;
+  private stopStateWatch: (() => void) | null = null;
   /** The last phase deadline already resolved, so it cannot resolve twice. */
   private lastResolvedDeadline: string | null = null;
 
@@ -124,7 +129,9 @@ class NetworkManager {
       const store = useGameStore.getState();
       return {
           activeModeId: this.activeModeId,
-          hostPrivateState: this.hostPrivateState,
+          hostPrivateState: this.station.state
+              ? { ...this.hostPrivateState, stationJson: JSON.stringify(this.station.state) }
+              : this.hostPrivateState,
           modeRoles: this.modeRoles,
           perPlayerPayloads: this.perPlayerPayloads,
           deathInfo: this.deathInfo,
@@ -167,6 +174,8 @@ class NetworkManager {
       this.abilityUses = snapshot.abilityUses ?? {};
       this.executionerTargets = snapshot.executionerTargets ?? {};
       this.neutralWinners = new Set(snapshot.neutralWinners ?? []);
+      this.gameInMemory = true;
+      this.loadStation();
 
       if (snapshot.players) store.setPlayers(snapshot.players);
       if (snapshot.allRoles) store.setAllRoles(snapshot.allRoles);
@@ -209,17 +218,74 @@ class NetworkManager {
       this.onVisible = null;
   }
 
-  /** Streams state to the server while we are the host. */
+  /**
+   * Streams state to the server while we are the host.
+   *
+   * On a steady beat, and at once when the phase turns or somebody dies. With
+   * the beat alone, a host who left just after a round began handed over a copy
+   * from before it: a station with nobody on it.
+   */
   private startStateSync() {
       this.stopStateSync();
-      this.stateSyncInterval = setInterval(() => {
+      const sync = () => {
           const store = useGameStore.getState();
           if (!this.roomId || store.myId !== store.hostId) return;
-          this.socket?.emit('host_state_sync', {
-              roomId: this.roomId,
-              snapshot: this.captureHostState(),
-          });
-      }, 3000);
+          const snapshot = this.captureHostState();
+          this.socket?.emit('host_state_sync', { roomId: this.roomId, snapshot });
+          this.keepSnapshot(snapshot);
+      };
+      this.stateSyncInterval = setInterval(sync, 3000);
+
+      const alive = (players: Record<string, Player>) => Object.values(players).filter(p => p.isAlive).length;
+      this.stopStateWatch = useGameStore.subscribe((now, before) => {
+          if (now.phase === before.phase
+              && (now.players === before.players || alive(now.players) === alive(before.players))) return;
+          // Once whatever caused it has finished running.
+          setTimeout(sync, 0);
+      });
+  }
+
+  /**
+   * Keeps the host's copy of the game somewhere its own refresh cannot reach.
+   *
+   * Roles, words and the whole station live in this object, not in the store,
+   * so a host who reloaded came back as host of a game it knew nothing about.
+   * sessionStorage is per tab and dies with it, which is exactly the lifetime
+   * wanted: a second tab must not think it is running the room.
+   */
+  private keepSnapshot(snapshot = this.captureHostState()) {
+      const store = useGameStore.getState();
+      if (!this.gameInMemory || store.myId !== store.hostId) return;
+      if (store.phase === 'lobby') return;
+      try {
+          sessionStorage.setItem(HOST_SNAPSHOT_KEY, JSON.stringify({ roomId: this.roomId, snapshot }));
+      } catch {
+          // Storage full or blocked. The game carries on; a refresh will not.
+      }
+  }
+
+  /** After a refresh, picks the game back up. Returns whether there was one. */
+  private recoverSnapshot(): boolean {
+      if (this.gameInMemory) return false;
+      try {
+          const raw = sessionStorage.getItem(HOST_SNAPSHOT_KEY);
+          if (!raw) return false;
+          const saved = JSON.parse(raw) as {
+              roomId: string | null; snapshot: ReturnType<NetworkManager['captureHostState']>;
+          };
+          if (saved.roomId !== this.roomId) return false;
+          this.restoreHostState(saved.snapshot);
+          return true;
+      } catch {
+          return false;
+      }
+  }
+
+  /** Restarts the loops a phase was running, which died with the last host. */
+  private resumeLoops(phase: GamePhase) {
+      if (phase === 'day_discussion' || phase === 'voting') this.startBotChatLoop('day');
+      if (phase === 'voting') this.handleBotDayVotes();
+      if (phase === 'roaming' && this.activeModeId === 'deadlock') this.station.resume();
   }
 
   private stopStateSync() {
@@ -227,6 +293,8 @@ class NetworkManager {
           clearInterval(this.stateSyncInterval);
           this.stateSyncInterval = null;
       }
+      this.stopStateWatch?.();
+      this.stopStateWatch = null;
   }
 
   /**
@@ -253,6 +321,7 @@ class NetworkManager {
 
       const phase = useGameStore.getState().phase;
       if (phase === 'lobby' || phase === 'game_over') return;
+      this.resumeLoops(phase);
 
       // Resume the phase clock. If it already expired while authority was
       // changing hands, resolve immediately rather than stalling the room.
@@ -270,6 +339,9 @@ class NetworkManager {
       });
 
       window.addEventListener('online', () => this.reconcileConnection());
+
+      // The last chance to write things down before a refresh.
+      window.addEventListener('pagehide', () => this.keepSnapshot());
 
       // The browser's offline event can fire for an outage shorter than the
       // ping timeout, in which case the socket never actually drops and no
@@ -374,6 +446,9 @@ class NetworkManager {
       if (store.myId === store.hostId && store.hostId) {
           this.startStateSync();
           this.startPhaseWatchdog();
+          if (store.phase !== 'lobby' && store.phase !== 'game_over' && this.recoverSnapshot()) {
+              this.resumeLoops(store.phase);
+          }
       }
 
       if (store.myId === store.hostId && store.timerEnd && store.phase !== 'lobby' && store.phase !== 'game_over') {
@@ -903,10 +978,16 @@ class NetworkManager {
 
       store.setModeGameOver(winnerId, winnerLabel, description);
       store.setAllModeRoles(this.modeRoles);
+      if (this.activeModeId === 'deadlock') {
+          this.station.stop();
+          // Deaths nobody had found yet are no longer a secret.
+          this.broadcastPlayerUpdate();
+      }
       this.startBotChatLoop('game_over');
   }
 
   disconnect() {
+    this.station.stop();
     this.stopStateSync();
     this.stopPhaseWatchdog();
     this.clearPendingJoin();
@@ -972,6 +1053,9 @@ class NetworkManager {
       this.executionerTargets = {};
       this.neutralWinners = new Set();
       this.lastResolvedDeadline = null;
+      this.gameInMemory = false;
+      this.station.clear();
+      stationWorld.reset();
   }
 
   /** The code to put in an invite link. Survives a host migration. */
@@ -1083,7 +1167,13 @@ class NetworkManager {
     store.setLastNightResult('');
     store.setAllRoles({});
     store.clearMessages();
+    // Otherwise a host who died last game still sees who did it.
+    store.setMyDeathReason(null, null);
+    store.resetDeadlock();
+    stationWorld.reset();
+    this.station.clear();
     this.modeRoles = {};
+    this.gameInMemory = true;
 
     // Notify all players (include gameMode so peers update their store)
     const msg: NetworkMessage = {
@@ -1184,6 +1274,12 @@ class NetworkManager {
               round: 1,
               maxRounds: playerIds.length + 3,
           };
+          this.loadStation();
+          if (this.station.state) {
+              this.station.publish();
+              // Impostors learn who they are working with on the role card.
+              this.station.publishPrivate();
+          }
 
           players.forEach(player => {
               if (player.isBot) return;
@@ -1208,7 +1304,7 @@ class NetworkManager {
                       commonWord: payload.commonWord as string | null,
                   });
                   if (payload.tasks) {
-                      store.setDeadlock({ myTasks: payload.tasks as string[], myTasksDone: [] });
+                      store.setDeadlock({ myTasks: payload.tasks as string[] });
                   }
               } else {
                   // Send MODE_ASSIGN individually — each player gets only their payload
@@ -1355,6 +1451,9 @@ class NetworkManager {
               option.channel, this.activeModeId, this.modeRoles,
               this.perPlayerPayloads[bot.id], store.round,
               this.privateLog[bot.id] ?? [],
+              this.activeModeId === 'deadlock' && option.channel === 'global' && phase === 'day'
+                  ? () => this.station.bots.statement(bot.id)
+                  : undefined,
           );
           
           // Stop typing
@@ -1648,7 +1747,12 @@ class NetworkManager {
 
   private handleBotDayVotes() {
       const store = useGameStore.getState();
-      const bots = Object.values(store.players).filter(p => p.isBot && p.isAlive);
+      const bots = Object.values(store.players)
+        .filter(p => p.isBot && p.isAlive && !(p.id in this.dayVotes));
+
+      // Votes land inside whatever is left of the phase, which after a change
+      // of host is less than the whole of it.
+      const left = Math.max(1000, (store.timerEnd ?? 0) - Date.now());
 
       // Get chat history
       const chatHistory = store.messages
@@ -1659,18 +1763,23 @@ class NetworkManager {
 
       bots.forEach(bot => {
           // Random delay for bot votes
-          const delay = Math.random() * (store.settings.votingDuration * 0.8 * 1000);
+          const delay = Math.random() * left * (this.activeModeId === 'deadlock' ? 0.35 : 0.8);
           
           setTimeout(async () => {
               // Re-check alive status
               if (!store.players[bot.id]?.isAlive) return;
+              if (useGameStore.getState().phase !== 'voting') return;
 
               const modeRole = this.modeRoles[bot.id] || '';
               const targetId = await getBotDayVote(
                   bot.id, store.players, chatHistory, modeRole, store.allRoles || undefined,
                   this.activeModeId, this.perPlayerPayloads[bot.id],
                   this.privateLog[bot.id] ?? [],
+                  this.activeModeId === 'deadlock'
+                      ? () => this.station.bots.hunch(bot.id, this.thisMeetingsChat())
+                      : undefined,
               );
+              if (useGameStore.getState().phase !== 'voting') return;
               this.processVote(bot.id, targetId);
           }, delay);
       });
@@ -1730,6 +1839,14 @@ class NetworkManager {
       };
       this.broadcast(msg);
       store.setVoteCounts(voteCounts);
+
+      // Nobody left to wait for. Get everyone back to the station rather than
+      // watching a clock run down.
+      if (this.activeModeId === 'deadlock' && store.phase === 'voting') {
+          const waiting = Object.values(store.players).some(p =>
+              p.isAlive && (p.isBot || p.isOnline !== false) && !(p.id in this.dayVotes));
+          if (!waiting) setTimeout(() => this.handlePhaseTimeout('voting'), 1800);
+      }
   }
 
   /**
@@ -1831,88 +1948,99 @@ class NetworkManager {
       setTimeout(() => this.handlePhaseTimeout('trial_verdict'), duration);
   }
 
-  /** Public: called by the verdict UI. */
   // ── Deadlock (station mode) ─────────────────────────────────────────────────
+  //
+  // The rules live in lib/station/host.ts. This is the wiring: messages in,
+  // messages out, and the phases either side of a meeting.
 
-  /** Reads a JSON blob out of hostPrivateState, which stores no nested data. */
-  private dlRead<T>(key: string, fallback: T): T {
+  /** True once this object holds a real game, dealt here or restored. */
+  private gameInMemory = false;
+
+  private readonly station = new StationHost({
+      me: () => useGameStore.getState().myId,
+      players: () => useGameStore.getState().players,
+      settings: () => useGameStore.getState().settings,
+      roaming: () => {
+          const store = useGameStore.getState();
+          return store.phase === 'roaming' && store.myId === store.hostId;
+      },
+      toAll: message => {
+          this.broadcast(message);
+          stationWorld.receive(message);
+      },
+      toOne: (id, message) => {
+          const store = useGameStore.getState();
+          if (id === store.myId) stationWorld.receive(message);
+          else if (!store.players[id]?.isBot) this.sendMessage(id, message);
+      },
+      killed: (targetId, killerId) => {
+          const store = useGameStore.getState();
+          store.updatePlayer(targetId, { isAlive: false });
+          this.sendDeathInfo(targetId, `Killed in ${this.station.placeOf(targetId)}.`, [killerId]);
+          this.broadcastPlayerUpdate();
+      },
+      meeting: (callerId, bodyId, place) => this.startDeadlockMeeting(callerId, bodyId, place),
+      settle: ({ tasksCompleted, tasksTotal, reactorBlown }) => {
+          this.hostPrivateState = {
+              ...this.hostPrivateState, tasksCompleted, tasksTotal,
+              ...(reactorBlown ? { reactorBlown: true } : {}),
+          };
+          return this.checkDeadlockWin();
+      },
+      announce: text => this.broadcastSystemMessage(text),
+      remember: (id, text) => this.rememberPrivate(id, text),
+  });
+
+  /** Rebuilds the station from the private state, if this game has one. */
+  private loadStation() {
+      const raw = this.hostPrivateState.stationJson;
+      if (this.activeModeId !== 'deadlock' || typeof raw !== 'string') {
+          this.station.clear();
+          return;
+      }
       try {
-          const raw = this.hostPrivateState[key];
-          return typeof raw === 'string' ? JSON.parse(raw) as T : fallback;
+          this.station.load(JSON.parse(raw) as StationState);
       } catch {
-          return fallback;
+          this.station.clear();
       }
   }
 
-  private dlWrite(key: string, value: unknown) {
-      this.hostPrivateState = { ...this.hostPrivateState, [key]: JSON.stringify(value) };
-  }
-
-  /** Publishes the station's public state: who is where, and what is lying around. */
-  private broadcastDeadlockState() {
+  /** Public: report where this player is standing. */
+  sendStationPosition(pose: { s: number; x: number; y: number; f: number; a: number }) {
       const store = useGameStore.getState();
-      const payload = {
-          positions: (this.hostPrivateState.positions as Record<string, string>) ?? {},
-          bodies: this.dlRead<Array<{ playerId: string; roomId: string }>>('bodiesJson', []),
-          tasksCompleted: Number(this.hostPrivateState.tasksCompleted ?? 0),
-          tasksTotal: Number(this.hostPrivateState.tasksTotal ?? 0),
-          sabotage: this.dlRead<ActiveSabotage | null>('sabotageJson', null),
-      };
-      this.broadcast({ type: 'DEADLOCK_STATE', senderId: store.myId, payload });
-      store.setDeadlock(payload);
+      if (store.myId === store.hostId) {
+          this.station.onPosition(store.myId, pose.s, pose.x, pose.y, pose.f, pose.a);
+      } else if (store.hostId) {
+          this.sendMessage(store.hostId, { type: 'DL_POS', senderId: store.myId, payload: pose });
+      }
   }
 
-  /** Public: the player clicked an adjacent room. */
-  sendDeadlockMove(roomId: string, vent = false) {
-      this.sendDeadlockAction('DL_MOVE', { roomId, vent });
-  }
+  /** Public: ask the host for everything, having just opened the station. */
+  requestStation() { this.sendDeadlockAction('DL_HELLO', {}); }
 
-  /** Public: the impostor clicked kill on someone in their room. */
-  sendDeadlockKill(targetId: string) {
-      // Start the cooldown locally so the button is honest immediately. The
-      // host enforces it regardless; this only keeps the UI from lying during
-      // the round trip.
-      const store = useGameStore.getState();
-      store.setDeadlock({
-          killReadyAt: Date.now() + (store.settings.deadlockKillCooldown ?? KILL_COOLDOWN_SECONDS) * 1000,
-      });
-      this.sendDeadlockAction('DL_KILL', { targetId });
-  }
+  sendDeadlockKill(targetId: string) { this.sendDeadlockAction('DL_KILL', { targetId }); }
 
-  /** Public: a task minigame in the current room was completed. */
-  sendDeadlockTask(roomId: string) {
-      this.sendDeadlockAction('DL_TASK', { roomId });
-  }
+  /** Public: get into a vent, move along to a linked one, or (null) get out. */
+  sendDeadlockVent(ventId: string | null) { this.sendDeadlockAction('DL_VENT', { ventId }); }
 
-  /** Public: the impostor triggered a sabotage. */
-  sendDeadlockSabotage(kind: SabotageKind, roomId?: string) {
-      const store = useGameStore.getState();
-      const cooldown = store.settings.deadlockSabotageCooldown ?? SABOTAGE_COOLDOWN_SECONDS;
-      // Optimistic cooldown so the panel is honest during the round trip; the
-      // host enforces it regardless.
-      store.setDeadlock({ sabotageReadyAt: Date.now() + cooldown * 1000 });
+  sendDeadlockTask(consoleId: string) { this.sendDeadlockAction('DL_TASK', { id: consoleId }); }
+
+  /** Public: break something. `roomId` picks which room the doors seal. */
+  sendDeadlockSabotage(kind: SabotageKind, roomId?: string | null) {
       this.sendDeadlockAction('DL_SABOTAGE', { kind, roomId: roomId ?? null });
   }
 
-  /** Public: a crewmate is fixing the active sabotage. */
-  sendDeadlockFix() {
-      this.sendDeadlockAction('DL_FIX', {});
-  }
+  sendDeadlockFix() { this.sendDeadlockAction('DL_FIX', {}); }
 
-  /** Public: report a body, or call an emergency meeting. */
-  sendDeadlockMeeting(bodyId: string | null) {
-      // Emergency meetings are one per player for the whole game; reflect that
-      // in the UI straight away. The host is still the authority.
-      if (bodyId === null) {
-          useGameStore.getState().setDeadlock({ emergencyUsed: true });
-      }
-      this.sendDeadlockAction('DL_MEETING', { bodyId });
-  }
+  sendDeadlockScan() { this.sendDeadlockAction('DL_SCAN', {}); }
+
+  /** Public: report a body, or press the emergency button. */
+  sendDeadlockMeeting(bodyId: string | null) { this.sendDeadlockAction('DL_MEETING', { bodyId }); }
 
   private sendDeadlockAction(actionType: string, actionPayload: Record<string, string | number | boolean | null>) {
       const store = useGameStore.getState();
       if (store.myId === store.hostId) {
-          this.handleDeadlockAction(store.myId, actionType, actionPayload);
+          this.station.act(store.myId, actionType, actionPayload);
       } else if (store.hostId) {
           this.sendMessage(store.hostId, {
               type: 'MODE_ACTION',
@@ -1922,221 +2050,37 @@ class NetworkManager {
       }
   }
 
-  /**
-   * Host-authoritative handling for every station action.
-   *
-   * Each case re-derives what the actor is allowed to do from the host's own
-   * state — adjacency, same-room targets, cooldowns — rather than trusting the
-   * message. A client cannot teleport, kill across the station, or complete a
-   * task it was never given.
-   */
-  private handleDeadlockAction(
-      senderId: string,
-      actionType: string,
-      payload: Record<string, string | number | boolean | null>
-  ) {
-      const store = useGameStore.getState();
-      if (this.activeModeId !== 'deadlock') return;
-      if (!store.players[senderId]?.isAlive) return;
-
-      const positions = { ...((this.hostPrivateState.positions as Record<string, string>) ?? {}) };
-
-      switch (actionType) {
-          case 'DL_MOVE': {
-              if (store.phase !== 'roaming') return;
-              const to = String(payload.roomId ?? '');
-              const from = positions[senderId] ?? SPAWN_ROOM;
-
-              // Impostors may also take the maintenance shafts. Checked here,
-              // not in the UI, so a crewmate cannot vent by forging a message.
-              const viaVent = Boolean(payload.vent);
-              const impostorsNow = (this.hostPrivateState.impostorIds as string[]) ?? [];
-              const canVent = viaVent && impostorsNow.includes(senderId) && isVentConnected(from, to);
-
-              if (!canVent && !isAdjacent(from, to)) return;
-
-              // Sealed doors hold until they time out.
-              const sealed = this.dlRead<ActiveSabotage | null>('sabotageJson', null);
-              if (sealed?.kind === 'doors' && sealed.roomId === from && sealed.endsAt > Date.now()) {
-                  this.sendPrivateSystemMessage(senderId, 'The doors are sealed. You are not getting out yet.');
-                  return;
-              }
-
-              positions[senderId] = to;
-              this.hostPrivateState = { ...this.hostPrivateState, positions };
-              this.broadcastDeadlockState();
-              return;
-          }
-
-          case 'DL_KILL': {
-              if (store.phase !== 'roaming') return;
-              const impostorIds = (this.hostPrivateState.impostorIds as string[]) ?? [];
-              if (!impostorIds.includes(senderId)) return;
-
-              const targetId = String(payload.targetId ?? '');
-              const target = store.players[targetId];
-              if (!target?.isAlive) return;
-              // No killing your own side, and only in your own room.
-              if (impostorIds.includes(targetId)) return;
-              if (positions[targetId] !== positions[senderId]) return;
-
-              const killReady = this.dlRead<Record<string, number>>('killReadyJson', {});
-              if ((killReady[senderId] ?? 0) > Date.now()) return;
-
-              const killCooldown = store.settings.deadlockKillCooldown ?? KILL_COOLDOWN_SECONDS;
-              killReady[senderId] = Date.now() + killCooldown * 1000;
-              this.dlWrite('killReadyJson', killReady);
-
-              store.updatePlayer(targetId, { isAlive: false });
-              this.sendDeathInfo(targetId, 'Something found you alone.');
-              this.broadcastPlayerUpdate();
-
-              const bodies = this.dlRead<Array<{ playerId: string; roomId: string }>>('bodiesJson', []);
-              bodies.push({ playerId: targetId, roomId: positions[targetId] ?? SPAWN_ROOM });
-              this.dlWrite('bodiesJson', bodies);
-
-              this.sendPrivateSystemMessage(senderId, `You killed ${target.name}. Cooldown ${killCooldown}s.`);
-              this.broadcastDeadlockState();
-              this.checkDeadlockWin();
-              return;
-          }
-
-          case 'DL_TASK': {
-              if (store.phase !== 'roaming') return;
-              const roomId = String(payload.roomId ?? '');
-              if (positions[senderId] !== roomId) return;
-
-              const assignments = this.dlRead<Record<string, string[]>>('taskAssignmentsJson', {});
-              const done = this.dlRead<Record<string, string[]>>('tasksDoneJson', {});
-              const mine = assignments[senderId] ?? [];
-              const minesDone = done[senderId] ?? [];
-
-              // Must be one of your own tasks, and not already finished.
-              if (!mine.includes(roomId) || minesDone.includes(roomId)) return;
-
-              done[senderId] = [...minesDone, roomId];
-              this.dlWrite('tasksDoneJson', done);
-
-              // Only genuine crew work counts toward the crew's win.
-              const impostorIds = (this.hostPrivateState.impostorIds as string[]) ?? [];
-              if (!impostorIds.includes(senderId)) {
-                  this.hostPrivateState = {
-                      ...this.hostPrivateState,
-                      tasksCompleted: Number(this.hostPrivateState.tasksCompleted ?? 0) + 1,
-                  };
-              }
-
-              this.broadcastDeadlockState();
-              this.checkDeadlockWin();
-              return;
-          }
-
-          case 'DL_SABOTAGE': {
-              if (store.phase !== 'roaming') return;
-              const impostorIds = (this.hostPrivateState.impostorIds as string[]) ?? [];
-              if (!impostorIds.includes(senderId)) return;
-
-              // One sabotage at a time, and only off cooldown.
-              if (this.dlRead<ActiveSabotage | null>('sabotageJson', null)) return;
-              const ready = this.dlRead<Record<string, number>>('sabotageReadyJson', {});
-              if ((ready[senderId] ?? 0) > Date.now()) return;
-
-              const kind = String(payload.kind ?? '') as SabotageKind;
-              if (!['lights', 'doors', 'reactor'].includes(kind)) return;
-
-              // Doors seal the saboteur's own room, so it cannot be used to
-              // trap someone on the far side of the station.
-              const roomId = kind === 'doors' ? (positions[senderId] ?? SPAWN_ROOM) : null;
-
-              const cooldown = store.settings.deadlockSabotageCooldown ?? SABOTAGE_COOLDOWN_SECONDS;
-              ready[senderId] = Date.now() + cooldown * 1000;
-              this.dlWrite('sabotageReadyJson', ready);
-
-              const sabotage: ActiveSabotage = {
-                  kind,
-                  roomId,
-                  endsAt: Date.now() + SABOTAGE_DURATIONS[kind] * 1000,
-                  fixRoomId: SABOTAGE_FIX_ROOM[kind],
-              };
-              this.dlWrite('sabotageJson', sabotage);
-
-              const label = kind === 'lights' ? 'The lights went out.'
-                  : kind === 'doors' ? 'Doors are sealing somewhere on the station.'
-                  : 'REACTOR MELTDOWN. Someone get to the reactor.';
-              this.broadcastSystemMessage(label);
-              this.broadcastDeadlockState();
-              this.scheduleSabotageExpiry(sabotage);
-              return;
-          }
-
-          case 'DL_FIX': {
-              if (store.phase !== 'roaming') return;
-              const sabotage = this.dlRead<ActiveSabotage | null>('sabotageJson', null);
-              if (!sabotage?.fixRoomId) return;
-              // Impostors do not get to undo their own work.
-              const impostorIds = (this.hostPrivateState.impostorIds as string[]) ?? [];
-              if (impostorIds.includes(senderId)) return;
-              if (positions[senderId] !== sabotage.fixRoomId) return;
-
-              this.dlWrite('sabotageJson', null);
-              this.broadcastSystemMessage(
-                  sabotage.kind === 'reactor'
-                      ? `${store.players[senderId]?.name ?? 'Someone'} stabilised the reactor.`
-                      : `${store.players[senderId]?.name ?? 'Someone'} got the lights back on.`
-              );
-              this.broadcastDeadlockState();
-              return;
-          }
-
-          case 'DL_MEETING': {
-              if (store.phase !== 'roaming') return;
-              const bodyId = payload.bodyId ? String(payload.bodyId) : null;
-              const bodies = this.dlRead<Array<{ playerId: string; roomId: string }>>('bodiesJson', []);
-
-              if (bodyId) {
-                  // You must actually be standing over the body you report.
-                  const body = bodies.find(b => b.playerId === bodyId);
-                  if (!body || body.roomId !== positions[senderId]) return;
-              } else {
-                  // Emergency meetings are once per player, for the whole game.
-                  const used = this.dlRead<string[]>('emergenciesUsedJson', []);
-                  if (used.includes(senderId)) return;
-                  this.dlWrite('emergenciesUsedJson', [...used, senderId]);
-              }
-
-              this.startDeadlockMeeting(senderId, bodyId);
-              return;
-          }
-      }
-  }
-
   /** Everyone is pulled back together; the shared discussion machinery takes over. */
-  private startDeadlockMeeting(callerId: string, bodyId: string | null) {
+  private startDeadlockMeeting(callerId: string, bodyId: string | null, place: string) {
       const store = useGameStore.getState();
       const callerName = store.players[callerId]?.name ?? 'Someone';
 
-      if (bodyId) {
-          const victim = store.players[bodyId]?.name ?? 'a crewmate';
-          this.broadcastSystemMessage(`${callerName} found ${victim}'s body. Everyone to the bridge.`);
-      } else {
-          this.broadcastSystemMessage(`${callerName} called an emergency meeting.`);
-      }
+      this.meetingStartedAt = Date.now();
+      this.broadcastSystemMessage(bodyId
+          ? `${callerName} found ${store.players[bodyId]?.name ?? 'a crewmate'}'s body in ${place}.`
+          : `${callerName} called an emergency meeting.`);
 
-      // Bodies are cleared once reported, sabotages stop, and everyone regroups.
-      this.dlWrite('bodiesJson', []);
-      this.dlWrite('sabotageJson', null);
-      const positions: Record<string, string> = {};
-      Object.values(store.players).forEach(p => { if (p.isAlive) positions[p.id] = SPAWN_ROOM; });
-      this.hostPrivateState = { ...this.hostPrivateState, positions };
-      this.broadcastDeadlockState();
+      const call = { callerId, bodyId, place };
+      this.broadcast({ type: 'DL_CALL', senderId: store.myId, payload: call });
+      store.setDeadlock({ lastMeeting: { ...call, at: Date.now() } });
 
-      this.stopDeadlockBots();
       this.startModeDayPhase();
+      // Only now does the room learn who has died since the last one.
+      this.broadcastPlayerUpdate();
+  }
+
+  private meetingStartedAt = 0;
+
+  /** What has been said out loud since the current meeting began. */
+  private thisMeetingsChat() {
+      return useGameStore.getState().messages.filter(m =>
+          !m.isSystem && (!m.channel || m.channel === 'global') && m.timestamp >= this.meetingStartedAt);
   }
 
   /** Ends the game if the station mode's win condition is met. */
   private checkDeadlockWin(): boolean {
       const store = useGameStore.getState();
+      if (store.phase === 'game_over') return true;
       const result = getMode('deadlock').checkWinCondition(store.players, this.hostPrivateState);
       if (!result) return false;
       this.broadcastModeGameOver(result.winnerId, result.winnerLabel, result.description);
@@ -2144,140 +2088,28 @@ class NetworkManager {
   }
 
   /**
-   * Resolves a sabotage when its clock runs out.
-   *
-   * Lights and doors simply lapse. An unstabilised reactor loses the crew the
-   * game, which is the only sabotage with teeth — so the check re-reads state
-   * rather than trusting the closure, in case it was fixed meanwhile.
+   * Someone was removed, which changes the work left to do and may settle the
+   * game. People who merely drop are the station's own business; it waits a
+   * while for them to come back.
    */
-  private scheduleSabotageExpiry(sabotage: ActiveSabotage) {
-      const delay = Math.max(0, sabotage.endsAt - Date.now());
-
-      setTimeout(() => {
-          const store = useGameStore.getState();
-          if (store.phase !== 'roaming') return;
-
-          const current = this.dlRead<ActiveSabotage | null>('sabotageJson', null);
-          // Fixed, replaced, or already cleared — nothing to do.
-          if (!current || current.endsAt !== sabotage.endsAt) return;
-
-          this.dlWrite('sabotageJson', null);
-
-          if (current.kind === 'reactor') {
-              this.hostPrivateState = { ...this.hostPrivateState, reactorBlown: true };
-              this.broadcastSystemMessage('The reactor went critical. Nobody made it in time.');
-              this.broadcastDeadlockState();
-              this.checkDeadlockWin();
-              return;
-          }
-
-          this.broadcastSystemMessage(
-              current.kind === 'lights' ? 'The lights flicker back on.' : 'The doors unseal.'
-          );
-          this.broadcastDeadlockState();
-      }, delay);
-  }
-
-  /** Bots wander, work and (if impostor) hunt while roaming. */
-  private deadlockBotInterval: ReturnType<typeof setInterval> | null = null;
-
-  private startDeadlockBots() {
-      this.stopDeadlockBots();
-
-      this.deadlockBotInterval = setInterval(() => {
-          const store = useGameStore.getState();
-          if (store.phase !== 'roaming' || store.myId !== store.hostId) {
-              this.stopDeadlockBots();
-              return;
-          }
-
-          const positions = (this.hostPrivateState.positions as Record<string, string>) ?? {};
-          const impostorIds = (this.hostPrivateState.impostorIds as string[]) ?? [];
-          const bots = Object.values(store.players).filter(p => p.isBot && p.isAlive);
-
-          bots.forEach(bot => {
-              const at = positions[bot.id] ?? SPAWN_ROOM;
-
-              // An impostor bot takes a chance when it is alone with someone.
-              if (impostorIds.includes(bot.id)) {
-                  const prey = Object.values(store.players).filter(
-                      p => p.isAlive && p.id !== bot.id &&
-                           !impostorIds.includes(p.id) &&
-                           positions[p.id] === at
-                  );
-                  // Only when there are no witnesses beyond the victim.
-                  const witnesses = Object.values(store.players).filter(
-                      p => p.isAlive && p.id !== bot.id && positions[p.id] === at
-                  ).length;
-                  if (prey.length > 0 && witnesses === 1 && Math.random() < 0.5) {
-                      this.handleDeadlockAction(bot.id, 'DL_KILL', { targetId: prey[0].id });
-                      return;
-                  }
-              }
-
-              // An impostor bot sabotages when it can; a crew bot standing at a
-              // fix point deals with it.
-              const live = this.dlRead<ActiveSabotage | null>('sabotageJson', null);
-              if (live?.fixRoomId && !impostorIds.includes(bot.id) && at === live.fixRoomId) {
-                  this.handleDeadlockAction(bot.id, 'DL_FIX', {});
-                  return;
-              }
-              if (impostorIds.includes(bot.id) && !live && Math.random() < 0.18) {
-                  const kinds: SabotageKind[] = ['lights', 'doors', 'reactor'];
-                  const kind = kinds[Math.floor(Math.random() * kinds.length)];
-                  this.handleDeadlockAction(bot.id, 'DL_SABOTAGE', { kind, roomId: null });
-                  return;
-              }
-              // A crew bot heads toward a sabotage it can fix.
-              if (live?.fixRoomId && !impostorIds.includes(bot.id)) {
-                  const here = getRoom(at);
-                  const step = here?.exits.find(e => e === live.fixRoomId);
-                  if (step) { this.handleDeadlockAction(bot.id, 'DL_MOVE', { roomId: step }); return; }
-              }
-
-              // Report a body they are standing over.
-              const bodies = this.dlRead<Array<{ playerId: string; roomId: string }>>('bodiesJson', []);
-              const bodyHere = bodies.find(b => b.roomId === at);
-              if (bodyHere && !impostorIds.includes(bot.id) && Math.random() < 0.6) {
-                  this.handleDeadlockAction(bot.id, 'DL_MEETING', { bodyId: bodyHere.playerId });
-                  return;
-              }
-
-              // Work a task if one is here.
-              const assignments = this.dlRead<Record<string, string[]>>('taskAssignmentsJson', {});
-              const done = this.dlRead<Record<string, string[]>>('tasksDoneJson', {});
-              if ((assignments[bot.id] ?? []).includes(at) && !(done[bot.id] ?? []).includes(at)) {
-                  if (Math.random() < 0.22) {
-                      this.handleDeadlockAction(bot.id, 'DL_TASK', { roomId: at });
-                      return;
-                  }
-              }
-
-              // Otherwise head for the nearest unfinished task, or wander.
-              const room = getRoom(at);
-              if (!room || Math.random() > 0.7) return;
-
-              const wanted = (assignments[bot.id] ?? []).filter(r => !(done[bot.id] ?? []).includes(r));
-              // Head for a task only sometimes, so bots spread out and are
-              // plausibly somewhere they have no business being.
-              const towardTask = Math.random() < 0.55 ? room.exits.find(e => wanted.includes(e)) : undefined;
-              const next = towardTask ?? room.exits[Math.floor(Math.random() * room.exits.length)];
-              this.handleDeadlockAction(bot.id, 'DL_MOVE', { roomId: next });
-          });
-      }, 2500);
-  }
-
-  private stopDeadlockBots() {
-      if (this.deadlockBotInterval) {
-          clearInterval(this.deadlockBotInterval);
-          this.deadlockBotInterval = null;
-      }
+  private stationHeadcountChanged() {
+      const store = useGameStore.getState();
+      if (!this.station.state || store.myId !== store.hostId || store.phase !== 'roaming') return;
+      const counts = this.station.taskCounts();
+      this.hostPrivateState = { ...this.hostPrivateState, ...counts };
+      if (!this.checkDeadlockWin()) this.station.publish();
   }
 
   /** Starts (or restarts) free movement around the station. */
   private startRoamingPhase() {
       const store = useGameStore.getState();
       if (this.checkDeadlockWin()) return;
+
+      const round = Number(this.hostPrivateState.round ?? 1);
+      // Counted here rather than at the meeting, so the first trip out is round 1.
+      if (this.station.state && this.station.state.rounds > 0) {
+          this.hostPrivateState = { ...this.hostPrivateState, round: round + 1 };
+      }
 
       // Roaming has no deadline of its own; it ends when someone calls a
       // meeting, so the timer is cleared rather than set.
@@ -2288,8 +2120,7 @@ class NetworkManager {
       });
       store.setPhase('roaming');
       store.setTimerEnd(null);
-      this.broadcastDeadlockState();
-      this.startDeadlockBots();
+      this.station.beginRound();
   }
 
   /** Public: called by the night-task UI when a player finishes one. */
@@ -2587,8 +2418,33 @@ class NetworkManager {
     store.addMessage(msg.payload);
   }
 
+  /**
+   * The roster as one player is allowed to see it.
+   *
+   * On the station a death is a secret until somebody finds the body. Sending
+   * the plain roster would announce every kill the moment it happened, so the
+   * living are told the victim is still up and about. The dead know better.
+   */
+  private rosterFor(playerId: PlayerId): Record<PlayerId, Player> {
+    const { players, phase } = useGameStore.getState();
+    const hidden = this.station.state?.unreported ?? [];
+    if (phase !== 'roaming' || hidden.length === 0 || !players[playerId]?.isAlive) return players;
+    const masked = { ...players };
+    for (const id of hidden) if (masked[id]) masked[id] = { ...masked[id], isAlive: true };
+    return masked;
+  }
+
   private broadcastPlayerUpdate() {
     const store = useGameStore.getState();
+    if (store.phase === 'roaming' && (this.station.state?.unreported.length ?? 0) > 0) {
+      for (const p of Object.values(store.players)) {
+        if (p.isBot || p.id === store.myId) continue;
+        this.sendMessage(p.id, {
+          type: 'PLAYER_UPDATE', senderId: store.myId, payload: { players: this.rosterFor(p.id) }
+        });
+      }
+      return;
+    }
     const msg: NetworkMessage = {
       type: 'PLAYER_UPDATE',
       senderId: store.myId,
@@ -2732,6 +2588,8 @@ class NetworkManager {
         // Otherwise last game's "you were killed by..." card is still on screen.
         store.setMyDeathReason(null, null);
         store.clearMessages();
+        store.resetDeadlock();
+        stationWorld.reset();
         break;
 
       case 'ROLE_ASSIGN':
@@ -2781,6 +2639,10 @@ class NetworkManager {
             }
             if (message.payload.timerEnd) {
               store.setTimerEnd(message.payload.timerEnd);
+            } else if (message.payload.phase === 'roaming') {
+              // No clock out on the station. Leaving the last one in place
+              // showed the end of the previous vote.
+              store.setTimerEnd(null);
             }
         }
         break;
@@ -2823,8 +2685,25 @@ class NetworkManager {
           break;
 
       case 'DEADLOCK_STATE':
-          store.setDeadlock(message.payload);
+      case 'DL_YOU':
+      case 'DL_TICK':
+      case 'DL_GHOSTS':
+      case 'DL_SCAN':
+      case 'DL_FX':
+          if (message.senderId === store.hostId) stationWorld.receive(message);
           break;
+
+      case 'DL_CALL':
+          if (message.senderId === store.hostId) {
+              store.setDeadlock({ lastMeeting: { ...message.payload, at: Date.now() } });
+          }
+          break;
+
+      case 'DL_POS': {
+          const { s, x, y, f, a } = message.payload;
+          if (store.myId === store.hostId) this.station.onPosition(message.senderId, s, x, y, f, a);
+          break;
+      }
           
       case 'VOTE_UPDATE':
           store.setVoteCounts(message.payload.voteCounts);
@@ -3000,15 +2879,15 @@ class NetworkManager {
                 commonWord: p.commonWord,
             });
             // Deadlock: each player's route is sent only to them.
-            if (p.tasks) {
-                store.setDeadlock({ myTasks: p.tasks, myTasksDone: [] });
-            }
+            // What is done arrives separately, and must not be wiped by a
+            // reconnect repeating the original deal.
+            if (p.tasks) store.setDeadlock({ myTasks: p.tasks });
             break;
         }
 
         case 'MODE_ACTION':
             if (store.myId === store.hostId && message.payload.actionType.startsWith('DL_')) {
-                this.handleDeadlockAction(
+                this.station.act(
                     message.senderId,
                     message.payload.actionType,
                     message.payload.actionPayload
@@ -3072,6 +2951,10 @@ class NetworkManager {
       };
       this.broadcast(msg);
       store.resetToLobby();
+      this.gameInMemory = false;
+      this.station.clear();
+      stationWorld.reset();
+      try { sessionStorage.removeItem(HOST_SNAPSHOT_KEY); } catch { /* nothing to clear */ }
   }
 
   sendChatMessage(content: string, channel: 'global' | 'mafia' | 'dead' = 'global') {
@@ -3200,6 +3083,7 @@ class NetworkManager {
 
       // 4. Broadcast update to everyone else
       this.broadcastPlayerUpdate();
+      this.stationHeadcountChanged();
   }
 
   /**
@@ -3226,7 +3110,7 @@ class NetworkManager {
           senderId: store.myId,
           payload: {
               hostId: store.myId,
-              players: store.players,
+              players: this.rosterFor(playerId),
               phase: store.phase,
               settings: store.settings,
               gameMode: store.gameMode,
@@ -3291,20 +3175,8 @@ class NetworkManager {
           });
       }
 
-      // Deadlock's board is pure broadcast, so a missed one leaves the map blank.
-      if (this.activeModeId === 'deadlock') {
-          this.sendMessage(playerId, {
-              type: 'DEADLOCK_STATE',
-              senderId: store.myId,
-              payload: {
-                  positions: (this.hostPrivateState.positions as Record<string, string>) ?? {},
-                  bodies: this.dlRead<Array<{ playerId: string; roomId: string }>>('bodiesJson', []),
-                  tasksCompleted: Number(this.hostPrivateState.tasksCompleted ?? 0),
-                  tasksTotal: Number(this.hostPrivateState.tasksTotal ?? 0),
-                  sabotage: this.dlRead<ActiveSabotage | null>('sabotageJson', null),
-              }
-          });
-      }
+      // Where they are, what is broken, and what they have left to do.
+      this.station.act(playerId, 'DL_HELLO', {});
 
       // A one-shot private message is lost if they were away when it was sent,
       // and being told how you died is exactly the sort of thing you come back

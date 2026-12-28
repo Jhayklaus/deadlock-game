@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { GameState, Player, PlayerId, GamePhase, Role, GameSettings, ChatMessage, GameModeId, ModeRoleId, UiScreen, ClassicWinner, Verdict } from './types';
+import { GameState, Player, PlayerId, GamePhase, Role, GameSettings, ChatMessage, GameModeId, ModeRoleId, UiScreen, ClassicWinner, Verdict, DeadlockView } from './types';
+import { DEFAULT_STATION_MAP } from '../data/stationMaps';
 
 interface GameActions {
   setMyId: (id: PlayerId) => void;
@@ -63,8 +64,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   nightTasksEnabled: true,
   revealRoleOnElimination: false,
   // Deadlock
-  deadlockImpostors: 1,
-  deadlockTasks: 3,
+  deadlockImpostors: 0,
+  deadlockTasks: 5,
   deadlockKillCooldown: 25,
   deadlockSabotageCooldown: 35,
   trialEnabled: true,
@@ -96,18 +97,23 @@ const DEFAULT_SETTINGS: GameSettings = {
   }
 };
 
-const DEFAULT_DEADLOCK = {
-  positions: {},
+const DEFAULT_DEADLOCK: DeadlockView = {
+  mapId: DEFAULT_STATION_MAP,
+  colors: {},
   bodies: [],
   myTasks: [],
   myTasksDone: [],
+  teammates: [],
   tasksCompleted: 0,
   tasksTotal: 0,
   killReadyAt: 0,
+  sabotageReadyAt: 0,
+  scanReadyAt: 0,
+  scanUntil: 0,
+  buttonReadyAt: 0,
   emergencyUsed: false,
   lastMeeting: null,
   sabotage: null,
-  sabotageReadyAt: 0,
 };
 
 const initialState: GameState = {
@@ -325,6 +331,29 @@ export const useGameStore = create<GameState & GameActions>()(
     }),
     {
       name: 'tno-game-storage',
+      version: 1,
+      /**
+       * Deadlock stopped being a board and became a place. A saved game from
+       * before has room names where the station now expects coordinates, so
+       * that slice starts clean. Everything else carries over untouched.
+       */
+      migrate: (saved, version) => {
+        const state = saved as Partial<GameState>;
+        if (version < 1) {
+          state.deadlock = DEFAULT_DEADLOCK;
+          // Three tasks and one impostor were the old defaults: a two-minute
+          // game at walking pace, and a lost cause for one impostor among twelve.
+          if (state.settings) {
+            const { deadlockTasks: tasks, deadlockImpostors: impostors } = state.settings;
+            state.settings = {
+              ...state.settings,
+              deadlockTasks: tasks === 3 ? 5 : tasks,
+              deadlockImpostors: impostors === 1 ? 0 : impostors,
+            };
+          }
+        }
+        return state as GameState & GameActions;
+      },
       partialize: (state) => ({
         hostId: state.hostId,
         myId: state.myId,

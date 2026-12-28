@@ -267,29 +267,38 @@ export interface GameState {
   deadlock: DeadlockView;
 }
 
-/** Everything a Deadlock client needs to draw the station. */
+/**
+ * The slow facts about a Deadlock round: what is broken, what is left to do.
+ *
+ * Where people are standing is deliberately not here. It changes many times a
+ * second and lives in `lib/station/world.ts`.
+ */
 export interface DeadlockView {
-  /** Where each living player is standing. */
-  positions: Record<PlayerId, string>;
-  /** Bodies not yet reported, by room. */
-  bodies: Array<{ playerId: PlayerId; roomId: string }>;
-  /** Rooms where this player still has a task to do. */
+  mapId: string;
+  /** Suit colour per player, as an index into the palette. */
+  colors: Record<PlayerId, number>;
+  /** Bodies not yet reported. */
+  bodies: Array<{ playerId: PlayerId; x: number; y: number }>;
+  /** Console ids this player has been given. An impostor's are only cover. */
   myTasks: string[];
-  /** Rooms where this player has finished their task. */
   myTasksDone: string[];
+  /** Fellow impostors. Empty for the crew. */
+  teammates: PlayerId[];
   /** Station-wide task progress. */
   tasksCompleted: number;
   tasksTotal: number;
-  /** Epoch ms until this player's kill becomes available again. */
+  /** Times below are epoch ms on this computer's clock. */
   killReadyAt: number;
+  sabotageReadyAt: number;
+  scanReadyAt: number;
+  scanUntil: number;
+  buttonReadyAt: number;
   /** Whether this player has spent their emergency meeting. */
   emergencyUsed: boolean;
   /** Who called the meeting, and why. */
-  lastMeeting: { callerId: PlayerId; bodyId: PlayerId | null } | null;
+  lastMeeting: { callerId: PlayerId; bodyId: PlayerId | null; place: string; at: number } | null;
   /** The sabotage currently running, if any. */
   sabotage: ActiveSabotage | null;
-  /** Epoch ms until this player may sabotage again. */
-  sabotageReadyAt: number;
 }
 
 /** The three things an impostor can break. */
@@ -299,10 +308,7 @@ export interface ActiveSabotage {
   readonly kind: SabotageKind;
   /** Doors only: the room that is sealed. */
   readonly roomId: string | null;
-  /** Epoch ms when this resolves on its own. */
   readonly endsAt: number;
-  /** Where the crew must go to fix it, when it needs fixing. */
-  readonly fixRoomId: string | null;
 }
 
 /** A juror's call during a trial. */
@@ -310,7 +316,7 @@ export type Verdict = 'guilty' | 'innocent' | 'abstain';
 
 export interface GameSettings {
   // ── Deadlock ───────────────────────────────────────────────────────────────
-  /** How many impostors are dealt. Bounded by the player count at deal time. */
+  /** How many impostors are dealt; 0 decides by table size. Bounded by the player count at deal time. */
   deadlockImpostors?: number;
   /** Tasks dealt to each crewmate. */
   deadlockTasks?: number;
@@ -400,7 +406,14 @@ export type MessageType =
   | 'SETTINGS_UPDATE' // host → all: live lobby settings change
   | 'VERDICT'         // juror → host
   | 'VERDICT_UPDATE'  // host → all: running tally
-  | 'DEADLOCK_STATE'  // host → all: station snapshot
+  | 'DEADLOCK_STATE'  // host → all: bodies, sabotage, task progress
+  | 'DL_YOU'          // host → one: their own cooldowns, tasks and position
+  | 'DL_POS'          // player → host: where I am now
+  | 'DL_TICK'         // host → all: where everybody visible is
+  | 'DL_GHOSTS'       // host → the dead: where the other dead are
+  | 'DL_SCAN'         // host → one: movement picked up by their scan
+  | 'DL_FX'           // host → all: something happened at a spot
+  | 'DL_CALL'         // host → all: a meeting was called, and why
   | 'TASK_COMPLETE'   // player → host: finished a night task
   | 'TASK_PROGRESS'   // host → all: town-wide task progress
   | 'MODE_ASSIGN'   // v2: per-player mode payload (sent individually, never broadcast)
@@ -579,12 +592,62 @@ export interface VerdictUpdateMessage extends BaseMessage {
 export interface DeadlockStateMessage extends BaseMessage {
   type: 'DEADLOCK_STATE';
   payload: {
-    positions: Record<PlayerId, string>;
-    bodies: Array<{ playerId: PlayerId; roomId: string }>;
+    mapId: string;
+    colors: Record<PlayerId, number>;
+    bodies: Array<{ playerId: PlayerId; x: number; y: number }>;
     tasksCompleted: number;
     tasksTotal: number;
-    sabotage: ActiveSabotage | null;
+    sabotage: { kind: SabotageKind; roomId: string | null; endsIn: number } | null;
   };
+}
+
+/** One player's own view. Every duration is milliseconds from now. */
+export interface StationYouMessage extends BaseMessage {
+  type: 'DL_YOU';
+  payload: {
+    seq: number;
+    x: number;
+    y: number;
+    vent: string | null;
+    tasks: string[];
+    done: string[];
+    teammates: PlayerId[];
+    killIn: number;
+    sabotageIn: number;
+    scanIn: number;
+    scanFor: number;
+    buttonIn: number;
+    emergencyUsed: boolean;
+  };
+}
+
+export interface StationPositionMessage extends BaseMessage {
+  type: 'DL_POS';
+  payload: { s: number; x: number; y: number; f: number; a: number };
+}
+
+/** id, x, y, facing in degrees, action. A tuple because it is sent constantly. */
+export type StationRow = readonly [string, number, number, number, number];
+
+export interface StationTickMessage extends BaseMessage {
+  type: 'DL_TICK' | 'DL_GHOSTS';
+  payload: { t: number; p: ReadonlyArray<StationRow> };
+}
+
+export interface StationScanMessage extends BaseMessage {
+  type: 'DL_SCAN';
+  /** Flat x,y pairs. No names, because the scanner has none. */
+  payload: { blips: number[] };
+}
+
+export interface StationFxMessage extends BaseMessage {
+  type: 'DL_FX';
+  payload: { kind: 'vent' | 'kill'; x: number; y: number };
+}
+
+export interface StationCallMessage extends BaseMessage {
+  type: 'DL_CALL';
+  payload: { callerId: PlayerId; bodyId: PlayerId | null; place: string };
 }
 
 export interface TaskCompleteMessage extends BaseMessage {
@@ -619,7 +682,7 @@ export interface ModeAssignMessage extends BaseMessage {
     assignedCategory: string | null;
     assignedNumber: number | null;
     commonWord: string | null;
-    /** Deadlock: the rooms this player must visit. Sent per player. */
+    /** Deadlock: the consoles this player has been given. Sent per player. */
     tasks?: string[];
   };
 }
@@ -664,6 +727,12 @@ export type NetworkMessage =
   | TaskCompleteMessage
   | TaskProgressMessage
   | DeadlockStateMessage
+  | StationYouMessage
+  | StationPositionMessage
+  | StationTickMessage
+  | StationScanMessage
+  | StationFxMessage
+  | StationCallMessage
   | ModeAssignMessage
   | ModeActionMessage
   | ModeResultMessage;

@@ -327,6 +327,113 @@ class SoundManager {
     osc.start();
     osc.stop(this.context.currentTime + 0.1);
   }
+
+  // ── The station ───────────────────────────────────────────────────────────
+
+  /** One sliding note. The building block for everything below. */
+  private slide(from: number, to: number, duration: number, options: {
+    type?: OscillatorType; volume?: number; delay?: number;
+  } = {}) {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.context) return;
+    const { type = 'sine', volume = 0.1, delay = 0 } = options;
+    const at = this.context.currentTime + delay;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), at + duration);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(volume, at + Math.min(0.02, duration / 4));
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+    osc.connect(gain);
+    gain.connect(this.context.destination);
+    osc.start(at);
+    osc.stop(at + duration + 0.02);
+  }
+
+  private noiseBuffer: AudioBuffer | null = null;
+
+  /** A burst of filtered noise: air, metal, boots. */
+  private hiss(frequency: number, duration: number, volume: number, delay = 0) {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.context) return;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const at = this.context.currentTime + delay;
+    const source = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const gain = this.context.createGain();
+    source.buffer = this.noiseBuffer;
+    filter.type = 'bandpass';
+    filter.frequency.value = frequency;
+    filter.Q.value = 1.1;
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.context.destination);
+    source.start(at, Math.random() * 0.5);
+    source.stop(at + duration + 0.02);
+  }
+
+  private leftFoot = false;
+
+  playStep() {
+    this.leftFoot = !this.leftFoot;
+    this.hiss(this.leftFoot ? 260 : 320, 0.07, 0.05);
+  }
+
+  playVent() {
+    this.hiss(1700, 0.28, 0.13);
+    this.slide(240, 90, 0.2, { type: 'square', volume: 0.05 });
+  }
+
+  /** One wail of the reactor alarm. Called on a beat while it is melting down. */
+  playAlarm() {
+    this.slide(520, 760, 0.42, { type: 'sawtooth', volume: 0.05 });
+  }
+
+  playPowerDown() {
+    this.slide(420, 40, 1.1, { type: 'sawtooth', volume: 0.08 });
+  }
+
+  playDoor() {
+    this.hiss(700, 0.22, 0.16);
+    this.slide(110, 55, 0.24, { type: 'square', volume: 0.08, delay: 0.12 });
+  }
+
+  /** Something broken has been put right. */
+  playRestored() {
+    this.slide(180, 520, 0.5, { type: 'triangle', volume: 0.09 });
+  }
+
+  playScan() {
+    this.slide(900, 1500, 0.5, { volume: 0.07 });
+    this.slide(900, 1500, 0.5, { volume: 0.03, delay: 0.3 });
+  }
+
+  playTaskDone() {
+    [523, 659, 784].forEach((f, i) => this.slide(f, f, 0.18, { type: 'triangle', volume: 0.09, delay: i * 0.08 }));
+  }
+
+  /** A body found, or the button pressed. */
+  playMeetingCall() {
+    [0, 0.26, 0.52].forEach(delay => {
+      this.slide(660, 660, 0.12, { type: 'square', volume: 0.08, delay });
+      this.slide(495, 495, 0.12, { type: 'square', volume: 0.08, delay: delay + 0.13 });
+    });
+  }
+
+  playDeath() {
+    this.playKillSound();
+    this.slide(220, 38, 1.4, { type: 'sawtooth', volume: 0.11, delay: 0.06 });
+  }
 }
 
 

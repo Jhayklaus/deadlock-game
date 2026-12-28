@@ -10,10 +10,28 @@
 | **Word Impostor** | 5–15 | Crewmates share a secret word. The impostor knows only the category. |
 | **Undercover** | 6–12 | Two near-identical words, and one player with no word at all. |
 | **Frequency Spy** | 5–12 | Everyone shares a secret number on a spectrum. One spy is far off. |
-| **Deadlock** — Station Crisis | 5–12 | Move around a station, run tasks, and watch your back. |
+| **Deadlock** — Station Crisis | 5–12 | Walk a dead space station, repair it, find the bodies, and work out who is leaving them. |
 
 Every mode has a built-in walkthrough that explains its rules, shown
 automatically the first time you play it.
+
+### Playing Deadlock
+
+Deadlock is played live: you steer your own character around the station and only
+see what is in your line of sight.
+
+| | Keyboard | Touch |
+|---|---|---|
+| Move | `W A S D` / arrows | Drag on the left half |
+| Use a console, repair, or the emergency button | `E` / `Space` | Use |
+| Report a body | `R` | Report |
+| Station map | `M` / `Tab` | Map |
+| Crew: motion scan | `F` | Scan |
+| Impostor: kill, vent | `Q`, `V` | Kill, Vent |
+| Impostor: lights, doors, reactor | `1` `2` `3` | Sabotage map |
+
+How it works, and how to add another map, is in
+[docs/deadlock-live-station.md](docs/deadlock-live-station.md).
 
 ## 🎮 Game Overview
 

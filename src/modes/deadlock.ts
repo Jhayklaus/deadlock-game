@@ -1,13 +1,14 @@
 /**
  * Deadlock — the station mode.
  *
- * Players move room to room, run tasks, and try not to be alone with the wrong
- * person. Impostors kill quietly and leave bodies behind; anyone who finds one
- * can call everybody together.
+ * Players walk around one continuous station, work at consoles, and try not to
+ * be alone with the wrong person. Impostors kill quietly and leave bodies
+ * behind; anyone who finds one can call everybody together.
  *
  * Meetings reuse the existing discussion and voting phases, so the whole
- * social-deduction engine is shared with the other modes — the map layer only
- * decides *when* a meeting happens and who is still alive to attend it.
+ * social-deduction engine is shared with the other modes. Everything that
+ * happens between meetings lives in `lib/station/`; this file only deals the
+ * roles and decides who has won.
  *
  * Phase flow:
  *   role_assignment → roaming → (meeting: day_discussion → voting →
@@ -23,7 +24,8 @@ import type {
   PlayerId,
   WinResult,
 } from '../lib/types';
-import { assignTasks, SPAWN_ROOM } from '../data/deadlockMap';
+import { assignTasks } from '../data/stationMaps';
+import { createStationState } from '../lib/station/state';
 
 const PHASES: ReadonlyArray<GamePhase> = [
   'lobby',
@@ -36,24 +38,17 @@ const PHASES: ReadonlyArray<GamePhase> = [
 ];
 
 /** Fallbacks, used when the host has not set these. */
-export const TASKS_PER_CREW = 3;
+export const TASKS_PER_CREW = 5;
 export const KILL_COOLDOWN_SECONDS = 25;
 export const SABOTAGE_COOLDOWN_SECONDS = 35;
 
 /** How long each sabotage runs before it resolves on its own. */
 export const SABOTAGE_DURATIONS: Record<'lights' | 'doors' | 'reactor', number> = {
-  lights: 30,
-  doors: 15,
+  lights: 45,
+  doors: 12,
   // The reactor is the only one that can lose the crew the game, so it gets
   // enough time for someone to realistically cross the station.
   reactor: 45,
-};
-
-/** Where the crew must go to deal with each sabotage. */
-export const SABOTAGE_FIX_ROOM: Record<'lights' | 'doors' | 'reactor', string | null> = {
-  lights: 'engineering',
-  doors: null,      // doors simply time out
-  reactor: 'reactor',
 };
 
 /**
@@ -73,7 +68,7 @@ export const deadlockMode: GameModeDefinition = {
   id: 'deadlock' as GameModeId,
   name: 'Deadlock',
   description:
-    'Move around a dead station, run your tasks, and watch your back. Impostors kill quietly — find a body and call everyone together.',
+    'Walk a dead station, work the consoles, and watch who is behind you. Impostors kill quietly and slip through the vents. Find a body and call everyone together.',
   minPlayers: 5,
   maxPlayers: 12,
   phases: PHASES,
@@ -98,18 +93,14 @@ export const deadlockMode: GameModeDefinition = {
 
     const perPlayerPayloads: Record<PlayerId, PlayerPayload> = {};
     const taskAssignments: Record<PlayerId, string[]> = {};
-    const positions: Record<PlayerId, string> = {};
 
     for (const id of playerIds) {
-      positions[id] = SPAWN_ROOM;
-
-      const isImpostor = impostorIds.includes(id);
       // Impostors sabotage rather than work. They still see a list, because
       // "what are your tasks?" is the first question asked in any meeting and
       // an impostor with no answer is caught for free — but it is labelled as
-      // cover and they cannot complete any of it.
+      // cover and the host will not accept any of it.
       const tasks = assignTasks(tasksPerCrew);
-      if (!isImpostor) taskAssignments[id] = tasks;
+      taskAssignments[id] = tasks;
 
       perPlayerPayloads[id] = {
         modeRoleId: roles[id],
@@ -126,15 +117,8 @@ export const deadlockMode: GameModeDefinition = {
 
     const hostPrivateState: HostPrivateState = {
       impostorIds,
-      positions,
-      // Stored flat: HostPrivateState holds no nested arrays.
-      taskAssignmentsJson: JSON.stringify(taskAssignments),
-      tasksDoneJson: JSON.stringify({}),
-      bodiesJson: JSON.stringify([]),
-      killReadyJson: JSON.stringify({}),
-      sabotageReadyJson: JSON.stringify({}),
-      sabotageJson: JSON.stringify(null),
-      emergenciesUsedJson: JSON.stringify([]),
+      // The live station, as one string: HostPrivateState holds no nested data.
+      stationJson: JSON.stringify(createStationState(playerIds, impostorIds, taskAssignments)),
       tasksTotal: crewIds.length * tasksPerCrew,
       tasksCompleted: 0,
       round: 1,

@@ -1,189 +1,203 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { useGameStore } from '../../../lib/store';
 import { useVoting } from '../../../hooks/useVoting';
-import { getRoom } from '../../../data/deadlockMap';
+import { soundManager } from '../../../lib/sound';
+import { getConsole, getStationRoom } from '../../../data/stationMaps';
 import ChatBox from '../../ChatBox';
 import DeadChat from '../../DeadChat';
 import MobileChatDrawer from '../../MobileChatDrawer';
-import Graveyard from '../../Graveyard';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { Badge } from '../../ui/Badge';
-import {
-  Siren, User, SkipForward, CheckCircle, Skull, MessageSquare, MapPin, Wrench,
-} from 'lucide-react';
+import { Siren, SkipForward, CheckCircle, Check, Megaphone } from 'lucide-react';
+import CrewPortrait from './CrewPortrait';
+import { useSuits } from './useSuits';
+
+/** How long the "somebody found something" card stays up. */
+const SPLASH_MS = 3200;
 
 /**
  * A Deadlock meeting.
  *
- * Reuses the shared voting hook, but the framing is the station rather than a
- * word game — players argue from where everyone was standing, so the screen
- * keeps their own task list and last known room in front of them.
+ * Reuses the shared voting hook. Everybody is on the board from the start, the
+ * dead included, because who is missing is the first thing anyone looks for.
  */
 export default function Meeting() {
-  const { myId, isAlive, myDeathReason, myModeRoleId, deadlock } = useGameStore(state => ({
+  const { myId, players, isAlive, myDeathReason, myKilledBy, myModeRoleId, deadlock } = useGameStore(state => ({
     myId: state.myId,
-    isAlive: state.players[state.myId]?.isAlive,
+    players: state.players,
+    isAlive: !!state.players[state.myId]?.isAlive,
     myDeathReason: state.myDeathReason,
+    myKilledBy: state.myKilledBy,
     myModeRoleId: state.myModeRoleId,
     deadlock: state.deadlock,
   }));
+  const { voteCounts, phase, selectedVote, setSelectedVote, hasVoted, handleVote, handleSkip } = useVoting();
 
-  const { targets, voteCounts, phase, selectedVote, setSelectedVote, hasVoted, handleVote, handleSkip } = useVoting();
-
+  const suits = useSuits();
   const isImpostor = myModeRoleId === 'station_impostor';
-
-  if (!isAlive) {
-    return (
-      <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-6 pb-28 lg:pb-0">
-        <Card variant="glass" className="text-center py-12 flex flex-col items-center justify-center">
-          <Skull size={52} className="text-danger mb-4" />
-          <h2 className="font-display text-3xl text-danger mb-3">Eliminated</h2>
-          <p className="text-ink-muted text-sm mb-5 max-w-xs">
-            You can watch the rest play out, but the living cannot hear you.
-          </p>
-          {myDeathReason && (
-            <div className="bg-danger/10 border border-danger/30 p-3 rounded-xl mb-5 w-full max-w-xs">
-              <p className="text-danger text-sm font-semibold">{myDeathReason}</p>
-            </div>
-          )}
-          <div className="w-full"><Graveyard /></div>
-        </Card>
-        <div className="flex justify-center h-full min-h-[480px]">
-          <DeadChat />
-        </div>
-      </div>
-    );
-  }
+  const call = deadlock.lastMeeting;
+  const caller = call ? players[call.callerId]?.name ?? 'Someone' : null;
+  const victim = call?.bodyId ? players[call.bodyId]?.name ?? 'a crewmate' : null;
+  const canVote = isAlive && phase === 'voting' && !hasVoted;
+  const board = Object.values(players).sort((a, b) => Number(b.isAlive) - Number(a.isAlive));
 
   return (
     <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-5 pb-28 lg:pb-0">
+      <CallSplash />
+
       <div className="lg:col-span-7 space-y-5">
         <Card variant="glass">
-          <div className="flex items-center justify-center gap-2.5 mb-6">
-            <Siren className="text-accent" size={22} />
-            <h2 className="font-display text-2xl text-accent">Emergency Meeting</h2>
+          <div className="mb-5 text-center">
+            <h2 className="flex items-center justify-center gap-2.5 font-display text-2xl text-accent">
+              {victim ? <Megaphone size={22} /> : <Siren size={22} />}
+              {victim ? 'Body reported' : 'Emergency meeting'}
+            </h2>
+            {call && (
+              <p className="mt-1.5 text-sm text-ink">
+                {victim ? <><strong>{caller}</strong> found <strong>{victim}</strong> in {call.place}.</> : <><strong>{caller}</strong> pressed the button.</>}
+              </p>
+            )}
+            <p className="mt-1 text-sm text-ink-muted">
+              {!isAlive ? 'You can watch, but the living cannot hear you.'
+                : phase === 'day_discussion'
+                  ? isImpostor ? 'Say where you were, and hope nobody was watching.' : 'Say where you were and who you saw. The vote comes next.'
+                  : hasVoted ? 'Vote cast. Waiting for the rest.' : 'Pick someone to eject, or skip.'}
+            </p>
           </div>
 
-          {phase === 'day_discussion' && (
-            <div className="text-center py-10">
-              <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-accent/10 border border-accent/30 grid place-items-center">
-                <MessageSquare size={26} className="text-accent" />
-              </div>
-              <p className="text-lg text-ink mb-1">Where was everybody?</p>
-              <p className="text-ink-muted text-sm max-w-sm mx-auto leading-relaxed">
-                {isImpostor
-                  ? 'Account for yourself. Name a room you were plausibly in, and hope nobody was watching.'
-                  : 'Say where you were and who you saw. Somebody is lying about their route.'}
-              </p>
-            </div>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5" role={canVote ? 'radiogroup' : undefined} aria-label="The crew">
+            {board.map(p => {
+              const picked = selectedVote === p.id;
+              const votes = phase === 'voting' ? voteCounts?.[p.id] ?? 0 : 0;
+              const mate = isImpostor && deadlock.teammates.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role={canVote ? 'radio' : undefined}
+                  aria-checked={canVote ? picked : undefined}
+                  disabled={!canVote || !p.isAlive}
+                  onClick={() => setSelectedVote(p.id)}
+                  className={clsx(
+                    'relative flex min-h-[68px] items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors',
+                    !p.isAlive ? 'border-edge/40 bg-base/30 opacity-55'
+                      : picked ? 'border-accent bg-accent/15'
+                      : 'border-edge/60 bg-base/50',
+                    canVote && p.isAlive && !picked && 'hover:border-accent/60'
+                  )}
+                >
+                  <span className="grid w-12 shrink-0 place-items-center">
+                    {p.isAlive
+                      ? <CrewPortrait suit={suits[p.id] ?? 0} size={52} />
+                      : <CrewPortrait suit={suits[p.id] ?? 0} size={25} pose="body" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={clsx('block truncate text-sm font-semibold', mate ? 'text-danger' : 'text-ink', !p.isAlive && 'line-through')}>
+                      {p.name}
+                    </span>
+                    <span className="block text-[11px] text-ink-muted">
+                      {!p.isAlive ? 'Dead' : p.id === myId ? 'You' : p.id === call?.callerId ? 'Called it' : mate ? 'Impostor too' : ' '}
+                    </span>
+                  </span>
+                  {votes > 0 && (
+                    <span className="absolute right-2 top-2 grid h-6 min-w-[1.5rem] place-items-center rounded-full bg-accent px-1.5 text-xs font-bold text-base" aria-label={`${votes} votes`}>
+                      {votes}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-          {phase === 'voting' && !hasVoted && (
-            <div className="animate-in fade-in slide-in-from-bottom-3 duration-400">
-              <h3 className="text-center text-base font-heading font-semibold text-ink mb-5">
-                Vote someone off the station
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6">
-                {targets.map(player => (
-                  <Card
-                    key={player.id}
-                    variant="interactive"
-                    padding="sm"
-                    onClick={() => setSelectedVote(player.id)}
-                    className={clsx(
-                      'text-left relative border transition-all duration-200',
-                      selectedVote === player.id
-                        ? 'border-accent bg-accent/10 shadow-accent-sm'
-                        : 'border-edge/60 hover:border-edge'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="bg-surface p-1.5 rounded-lg border border-edge/50">
-                        <User size={16} className={selectedVote === player.id ? 'text-accent' : 'text-ink-muted'} />
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-semibold text-sm text-ink truncate">{player.name}</span>
-                        {player.id === myId && (
-                          <span className="text-[10px] text-ink-muted uppercase tracking-wider">(You)</span>
-                        )}
-                      </div>
-                    </div>
-                    {voteCounts?.[player.id] ? (
-                      <div className="absolute top-2 right-2">
-                        <Badge variant="accent">{voteCounts[player.id]}</Badge>
-                      </div>
-                    ) : null}
-                  </Card>
-                ))}
-              </div>
-              <div className="flex gap-3">
-                <Button onClick={handleSkip} variant="secondary" fullWidth>
-                  <SkipForward size={16} /> Skip
-                </Button>
-                <Button onClick={handleVote} disabled={!selectedVote} variant="accent" fullWidth>
-                  <CheckCircle size={16} /> Eject
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {phase === 'voting' && hasVoted && (
-            <div className="py-10 text-center animate-in fade-in zoom-in-95 duration-400">
-              <CheckCircle size={32} className="text-accent mx-auto mb-3" />
-              <h3 className="text-base font-heading font-semibold text-ink mb-1">Vote cast</h3>
-              <p className="text-ink-muted text-sm mb-6">Waiting on the rest of the crew…</p>
-              <div className="space-y-2 max-w-xs mx-auto">
-                {targets.map(p => {
-                  const count = voteCounts?.[p.id] || 0;
-                  if (!count) return null;
-                  return (
-                    <div key={p.id} className="flex justify-between items-center p-2.5 rounded-lg bg-base/50 border border-edge/50">
-                      <span className="text-ink text-sm">{p.name}</span>
-                      <Badge variant="accent">{count}</Badge>
-                    </div>
-                  );
-                })}
-              </div>
+          {canVote && (
+            <div className="mt-5 flex gap-3">
+              <Button onClick={handleSkip} variant="secondary" fullWidth>
+                <SkipForward size={16} /> Skip
+              </Button>
+              <Button onClick={handleVote} disabled={!selectedVote} variant="accent" fullWidth>
+                <CheckCircle size={16} /> {selectedVote ? `Eject ${players[selectedVote]?.name ?? ''}` : 'Eject'}
+              </Button>
             </div>
           )}
         </Card>
 
-        <Graveyard />
+        {!isAlive && myDeathReason && (
+          <p className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-center text-sm text-ink">
+            {myDeathReason}{myKilledBy && <> It was <strong className="text-danger">{myKilledBy}</strong>.</>}
+          </p>
+        )}
       </div>
 
       <div className="hidden lg:flex lg:col-span-5 flex-col gap-4 sticky top-6 h-fit">
-        {/* Your own route, to argue from. */}
-        <Card variant="glass" padding="sm">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-ink-muted mb-2.5">
-            {isImpostor ? 'Your cover story' : 'Your tasks'}
-          </p>
-          <ul className="space-y-1.5">
-            {deadlock.myTasks.map(id => {
-              const done = deadlock.myTasksDone.includes(id);
-              return (
-                <li key={id} className="flex items-center gap-2 text-sm">
-                  {done
-                    ? <Wrench size={13} className="text-success shrink-0" />
-                    : <MapPin size={13} className="text-ink-muted shrink-0" />}
-                  <span className={done ? 'text-ink-muted line-through' : 'text-ink'}>
-                    {getRoom(id)?.name ?? id}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="text-xs text-ink-muted mt-3 pt-3 border-t border-edge/50">
-            Station repairs: {deadlock.tasksCompleted}/{deadlock.tasksTotal}
-          </p>
-        </Card>
-
-        <div className="h-[480px]">
-          <ChatBox />
+        {isAlive && (
+          <Card variant="glass" padding="sm">
+            <div className="mb-2 flex items-center justify-between text-xs">
+              <p className="font-semibold text-ink">{isImpostor ? 'Your cover story' : 'Your tasks'}</p>
+              <p className="text-ink-muted">Station repairs: {deadlock.tasksCompleted}/{deadlock.tasksTotal}</p>
+            </div>
+            <ul className="space-y-1">
+              {deadlock.myTasks.map(id => {
+                const done = deadlock.myTasksDone.includes(id);
+                const c = getConsole(id);
+                return (
+                  <li key={id} className={clsx('flex items-center gap-2 text-sm', done ? 'text-success' : 'text-ink')}>
+                    <span className={clsx('grid h-3.5 w-3.5 shrink-0 place-items-center rounded-sm border', done ? 'border-success' : 'border-ink-muted/60')}>
+                      {done && <Check size={10} />}
+                    </span>
+                    {getStationRoom(c?.roomId)?.name}: {c?.name}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+        <div className="h-[520px]">
+          {isAlive ? <ChatBox /> : <DeadChat className="h-full max-w-none" />}
         </div>
       </div>
 
-      <MobileChatDrawer />
+      <MobileChatDrawer channel={isAlive ? 'global' : 'dead'} />
     </div>
+  );
+}
+
+/** The card that slams down when a meeting is called. */
+function CallSplash() {
+  const { call, players } = useGameStore(state => ({ call: state.deadlock.lastMeeting, players: state.players }));
+  const colors = useSuits();
+  const [show, setShow] = useState(() => !!call && Date.now() - call.at < SPLASH_MS);
+
+  useEffect(() => {
+    if (!show) return;
+    soundManager.playMeetingCall();
+    const t = setTimeout(() => setShow(false), SPLASH_MS);
+    return () => clearTimeout(t);
+  }, [show]);
+
+  if (!show || !call) return null;
+  return createPortal(
+    <button
+      type="button"
+      data-theme="deadlock"
+      onClick={() => setShow(false)}
+      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-black/85 font-sans animate-in fade-in duration-150"
+    >
+      <span className="flex w-full items-end justify-center gap-6 border-y-4 border-red-500 bg-red-950 py-8 animate-in zoom-in-95 duration-300 sm:gap-12">
+        <CrewPortrait suit={colors[call.callerId] ?? 0} size={150} />
+        {call.bodyId
+          ? <CrewPortrait suit={colors[call.bodyId] ?? 0} size={88} pose="body" />
+          : <Siren size={110} className="text-red-400" />}
+      </span>
+      <span className="mt-6 px-4 text-center font-display text-3xl text-red-200 sm:text-5xl">
+        {call.bodyId ? 'Body reported' : 'Emergency meeting'}
+      </span>
+      <span className="mt-2 px-4 text-center text-[1rem] text-red-100/85">
+        {players[call.callerId]?.name ?? 'Someone'}
+        {call.bodyId ? ` found ${players[call.bodyId]?.name ?? 'a crewmate'} in ${call.place}` : ' pressed the button'}
+      </span>
+    </button>,
+    document.body
   );
 }

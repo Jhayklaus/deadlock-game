@@ -11,7 +11,10 @@ import type { StationHost } from './host';
 import { canSee, placeAt, slide } from './geometry';
 import { findPath } from './nav';
 import { getConsole, getStationRoom } from '../../data/stationMaps';
-import { BUTTON_RANGE, KILL_RANGE, REPORT_RANGE, WALK_SPEED } from './state';
+import { chanceOf } from '../../data/stationRoles';
+import {
+  BODY_RANGE, BUTTON_RANGE, KILL_RANGE, REPORT_RANGE, SHOT_RANGE, TOUCH_RANGE, VENT_RANGE, WALK_SPEED,
+} from './state';
 
 type Spot = { x: number; y: number };
 
@@ -20,10 +23,15 @@ type Goal =
   | { kind: 'fake'; id: string }
   | { kind: 'fix' }
   | { kind: 'body'; id: string }
+  | { kind: 'eat'; id: string }
+  | { kind: 'lie' }
   | { kind: 'button' }
   | { kind: 'roam' }
   | { kind: 'hunt'; id: string; until: number }
   | { kind: 'vent'; id: string };
+
+/** Something seen that settles an argument. */
+type Deed = 'kill' | 'vent' | 'morph' | 'gone';
 
 interface Sighting {
   at: number;
@@ -45,7 +53,20 @@ interface Brain {
   /** Places visited this round, newest last. */
   trail: Array<{ place: string; doing: string | null }>;
   /** Things it watched happen. Not opinions. */
-  witnessed: Array<{ who: string; what: 'kill' | 'vent'; victim: string | null; place: string }>;
+  witnessed: Array<{ who: string; what: Deed; victim: string | null; place: string }>;
+  /** A body it saw, in case the body is not there later. */
+  corpse: { id: string; place: string } | null;
+  /** Who it found lying on the floor, very much alive. */
+  actors: string[];
+  /** For a Medic: whoever its shield saved. */
+  saved: string[];
+  /** For a Tracker: who it tagged and where they went. */
+  tail: { who: string; places: string[]; vented: boolean } | null;
+  /** For a Sheriff: who it shot and lived to talk about. */
+  shot: string | null;
+  /** For an Engineer: whether it used the vents this round. */
+  crawled: boolean;
+  lyingUntil: number;
   /** Kept between rounds, fading. */
   suspicion: Record<string, number>;
   kills: Array<{ victim: string; place: string; at: number }>;
@@ -86,6 +107,7 @@ export class StationBots {
     return {
       goal: null, path: [], waitUntil: 0, after: null, nextLook: 0, nextRepath: 0, stuckFor: 0,
       seen: {}, trail: [], witnessed: [], suspicion, kills: [], bodyNoticedAt: 0, ventUntil: 0,
+      corpse: null, actors: [], saved: [], tail: null, shot: null, crawled: false, lyingUntil: 0,
       mood: Math.random(), lines: [],
     };
   }
@@ -151,7 +173,8 @@ export class StationBots {
   private stand(id: string, b: Brain) {
     const p = this.host.state!.pose[id];
     const busy = b.goal && ['task', 'fake', 'fix'].includes(b.goal.kind) && b.path.length === 0;
-    this.host.setPose(id, p.x, p.y, busy ? 270 : p.f, busy ? 2 : 0);
+    const lying = b.lyingUntil > Date.now();
+    this.host.setPose(id, p.x, p.y, busy ? 270 : p.f, lying ? 3 : busy ? 2 : 0);
   }
 
   private walk(id: string, b: Brain, dt: number, now: number) {
@@ -242,6 +265,15 @@ export class StationBots {
       case 'body':
         if (!host.act(id, 'DL_MEETING', { bodyId: goal.id })) this.idle(b, now);
         return;
+      case 'eat':
+        host.act(id, 'DL_ABILITY', { targetId: goal.id });
+        if (host.port.roaming()) this.idle(b, now, 200, 900);
+        return;
+      case 'lie':
+        b.goal = null;
+        b.lyingUntil = now + rand(8000, 16000);
+        b.waitUntil = b.lyingUntil;
+        return;
       case 'button':
         if (!host.act(id, 'DL_MEETING', { bodyId: null })) this.idle(b, now, 1500, 3000);
         return;
@@ -265,7 +297,21 @@ export class StationBots {
   private choose(id: string, b: Brain, now: number) {
     const { host } = this;
     const s = host.state!;
+    const role = host.roleOf(id).id;
     if (host.isImpostor(id)) { this.scheme(id, b, now); return; }
+    if (role === 'station_jester') { this.clown(id, b); return; }
+    if (role === 'station_scavenger' && this.forage(id, b, now)) return;
+
+    // Settle it now, if it is armed and knows who.
+    if (role === 'station_sheriff' && host.usesLeft(id)! > 0) {
+      const wanted = this.living().find(o => o !== id && (b.suspicion[host.faceOf(o)] ?? 0) >= 100
+        && b.seen[host.faceOf(o)] && now - b.seen[host.faceOf(o)].at < 9000);
+      if (wanted) {
+        b.goal = { kind: 'hunt', id: wanted, until: now + 14_000 };
+        b.nextRepath = 0;
+        return;
+      }
+    }
 
     const sab = s.sabotage;
     if (sab && sab.kind !== 'doors' && this.responders.includes(id)) {
@@ -276,14 +322,16 @@ export class StationBots {
 
     // It has seen something it cannot un-see and there is no body to report.
     const [bx, by] = host.map.button;
-    if (b.witnessed.length > 0 && !s.emergenciesUsed.includes(id) && s.buttonReadyAt < now + 6000
+    const vanished = b.corpse && !s.bodies.some(c => c.playerId === b.corpse!.id);
+    if ((b.witnessed.length > 0 || vanished) && !s.emergenciesUsed.includes(id) && s.buttonReadyAt < now + 6000
         && sab?.kind !== 'reactor') {
       const a = rand(0, Math.PI * 2);
       this.go(id, b, { kind: 'button' }, { x: bx + Math.cos(a) * (BUTTON_RANGE - 5), y: by + Math.sin(a) * 100 });
       return;
     }
 
-    const todo = (s.tasks[id] ?? []).filter(t => !(s.done[id] ?? []).includes(t));
+    const todo = host.works(id) ? (s.tasks[id] ?? []).filter(t => !(s.done[id] ?? []).includes(t)) : [];
+    if (!host.works(id) && Math.random() < 0.7) { this.pretend(id, b); return; }
     if (todo.length > 0 && Math.random() < 0.78 - 0.16 * this.crowding) {
       const p = s.pose[id];
       // Usually the nearest one, so routes look like routes.
@@ -300,6 +348,45 @@ export class StationBots {
   private roam(id: string, b: Brain) {
     const [x, y] = pick(this.host.map.rooms).centre;
     this.go(id, b, { kind: 'roam' }, { x: x + rand(-70, 70), y: y + rand(-40, 40) });
+  }
+
+  /** Stands at a console with nothing to do there. */
+  private pretend(id: string, b: Brain) {
+    const c = pick(this.host.map.consoles);
+    const at = this.host.standAt(c.id)!;
+    this.go(id, b, { kind: 'fake', id: c.id }, { x: at.x + rand(-14, 14), y: at.y + rand(0, 8) });
+  }
+
+  /** A Jester wants to be noticed, by the wrong people, for the wrong reasons. */
+  private clown(id: string, b: Brain) {
+    const { host } = this;
+    const s = host.state!;
+    const roll = Math.random();
+    if (roll < 0.3) {
+      const [x, y] = pick(host.map.rooms).centre;
+      this.go(id, b, { kind: 'lie' }, { x: x + rand(-90, 90), y: y + rand(-50, 50) });
+      return;
+    }
+    const others = this.living().filter(o => o !== id && s.pose[o] && !s.vent[o]);
+    if (roll < 0.65 && others.length > 0) {
+      const p = s.pose[pick(others)];
+      this.go(id, b, { kind: 'roam' }, { x: p.x + rand(-40, 40), y: p.y + rand(-20, 20) });
+      if (b.goal) return;
+    }
+    this.pretend(id, b);
+  }
+
+  /** A Scavenger goes where the food is, though not suspiciously fast. */
+  private forage(id: string, b: Brain, now: number): boolean {
+    const s = this.host.state!;
+    if ((s.abilityReadyAt[id] ?? 0) > now + 3000) return false;
+    const p = s.pose[id];
+    const meal = s.bodies
+      .filter(c => now - c.at > 6000 + b.mood * 9000)
+      .sort((x, y) => Math.hypot(x.x - p.x, x.y - p.y) - Math.hypot(y.x - p.x, y.y - p.y))[0];
+    if (!meal) return false;
+    this.go(id, b, { kind: 'eat', id: meal.playerId }, { x: meal.x, y: meal.y });
+    return !!b.goal;
   }
 
   /** An impostor between kills: look busy, break things, find someone alone. */
@@ -326,9 +413,7 @@ export class StationBots {
         return;
       }
     }
-    const c = pick(host.map.consoles);
-    const at = host.standAt(c.id)!;
-    this.go(id, b, { kind: 'fake', id: c.id }, { x: at.x + rand(-14, 14), y: at.y + rand(0, 8) });
+    this.pretend(id, b);
   }
 
   /** The nearest few crew bots deal with a sabotage; the rest carry on. */
@@ -374,23 +459,46 @@ export class StationBots {
     const visible = this.crowd(id);
     for (const o of visible) {
       const p = s.pose[o];
-      b.seen[o] = {
+      // It remembers the face it saw, which is not always the right one.
+      const face = host.faceOf(o);
+      b.seen[face] = {
         at: now,
         place: placeAt(host.map, p.x, p.y).name,
-        with: visible.filter(q => q !== o && Math.hypot(s.pose[q].x - p.x, s.pose[q].y - p.y) < 230),
+        with: visible.filter(q => q !== o && Math.hypot(s.pose[q].x - p.x, s.pose[q].y - p.y) < 230)
+          .map(q => host.faceOf(q)),
       };
+      if (p.a === 3 && !b.actors.includes(face)) {
+        b.actors.push(face);
+        // Half of them smell a Jester. The other half are the reason Jesters win.
+        if (b.mood < 0.5) this.doubt(b, face, 22);
+      }
     }
 
     const body = s.bodies.find(c => host.sees(id, c.x, c.y));
 
     if (host.isImpostor(id)) {
+      this.useAbility(id, b, visible, now);
       this.consider(id, b, visible, now);
+      return;
+    }
+    this.useAbility(id, b, visible, now);
+    if (!host.port.roaming() || !host.isAlive(id)) return;
+    const role = host.roleOf(id).id;
+    if (role === 'station_scavenger') return;
+    if (role === 'station_jester') {
+      // Not a word about it. Just stands there until somebody else walks in.
+      if (body && !b.bodyNoticedAt) {
+        b.bodyNoticedAt = now;
+        b.after = null;
+        this.go(id, b, { kind: 'roam' }, { x: body.x + rand(-60, 60), y: body.y + rand(-20, 30) });
+      }
       return;
     }
 
     if (body && b.goal?.kind !== 'body') {
       if (!b.bodyNoticedAt) {
         b.bodyNoticedAt = now;
+        b.corpse = { id: body.playerId, place: placeAt(host.map, body.x, body.y).name };
         b.after = null;
         b.path = [];
         b.goal = null;
@@ -398,7 +506,7 @@ export class StationBots {
         b.waitUntil = now + rand(500, 1300);
         // Whoever is standing over a body has some explaining to do.
         for (const o of visible) {
-          if (Math.hypot(s.pose[o].x - body.x, s.pose[o].y - body.y) < 260) this.doubt(b, o, 34);
+          if (Math.hypot(s.pose[o].x - body.x, s.pose[o].y - body.y) < 260) this.doubt(b, host.faceOf(o), 34);
         }
       } else if (now >= b.waitUntil) {
         this.go(id, b, { kind: 'body', id: body.playerId }, { x: body.x, y: body.y });
@@ -409,6 +517,73 @@ export class StationBots {
       const p = s.pose[id];
       if (target && Math.hypot(target.x - p.x, target.y - p.y) < REPORT_RANGE) {
         host.act(id, 'DL_MEETING', { bodyId: target.playerId });
+      }
+    }
+  }
+
+  /** Whether this role's own trick is worth doing right now. */
+  private useAbility(id: string, b: Brain, visible: string[], now: number) {
+    const { host } = this;
+    const s = host.state!;
+    const me = s.pose[id];
+    const role = host.roleOf(id).id;
+    const ready = (s.abilityReadyAt[id] ?? 0) <= now && host.usesLeft(id) !== 0;
+    const close = (range: number) => visible.filter(o => Math.hypot(s.pose[o].x - me.x, s.pose[o].y - me.y) < range);
+    const doubted = (o: string) => b.suspicion[host.faceOf(o)] ?? 0;
+
+    switch (role) {
+      case 'station_engineer': {
+        const sab = s.sabotage;
+        const dire = sab?.kind === 'reactor' && sab.endsAt - now < 20_000;
+        if (ready && sab && (dire ? Math.random() < 0.3 : sab.kind === 'lights' && Math.random() < 0.01)) {
+          host.act(id, 'DL_ABILITY', {});
+          return;
+        }
+        const vent = host.map.vents.find(v => Math.hypot(v.x - me.x, v.y - me.y) < VENT_RANGE);
+        if (vent && !b.after && visible.length === 0 && (s.ventReadyAt[id] ?? 0) <= now && Math.random() < 0.06
+            && host.act(id, 'DL_VENT', { ventId: vent.id })) {
+          b.goal = null;
+          b.path = [];
+          b.ventUntil = now + rand(1000, 2500);
+        }
+        return;
+      }
+      case 'station_medic': {
+        const patient = close(TOUCH_RANGE).filter(o => doubted(o) < 20)[0];
+        if (ready && patient && Math.random() < 0.12) host.act(id, 'DL_ABILITY', { targetId: patient });
+        return;
+      }
+      case 'station_tracker': {
+        const mark = close(TOUCH_RANGE).sort((x, y) => doubted(y) - doubted(x))[0];
+        if (ready && mark && !s.tags[id] && Math.random() < 0.15) {
+          if (host.act(id, 'DL_ABILITY', { targetId: mark })) {
+            b.tail = { who: host.faceOf(mark), places: [], vented: false };
+          }
+        }
+        return;
+      }
+      case 'station_sheriff': {
+        if ((s.killReadyAt[id] ?? 0) > now || host.usesLeft(id) === 0) return;
+        const mark = close(SHOT_RANGE).find(o => doubted(o) >= 100);
+        if (!mark || Math.random() > 0.6) return;
+        const face = host.faceOf(mark);
+        if (host.act(id, 'DL_KILL', { targetId: mark }) && host.isAlive(id) && !host.isAlive(mark)) {
+          b.shot = face;
+          b.goal = null;
+        }
+        return;
+      }
+      case 'station_scavenger': {
+        const meal = s.bodies.find(c => Math.hypot(c.x - me.x, c.y - me.y) < BODY_RANGE);
+        if (ready && meal && visible.length === 0) host.act(id, 'DL_ABILITY', { targetId: meal.playerId });
+        return;
+      }
+      case 'station_mimic': {
+        if (!ready || s.disguises[id] || visible.length > 0) return;
+        if ((s.killReadyAt[id] ?? 0) > now + 6000 || Math.random() > 0.2) return;
+        const faces = this.living().filter(o => !host.isImpostor(o));
+        if (faces.length > 1) host.act(id, 'DL_ABILITY', { targetId: pick(faces) });
+        return;
       }
     }
   }
@@ -432,7 +607,20 @@ export class StationBots {
     if (d < KILL_RANGE * 0.85) {
       if (Math.random() < 0.3 + 0.3 * this.crowding && host.act(id, 'DL_KILL', { targetId: target })) {
         if (!host.port.roaming()) return;
+        // A Medic may have had other ideas.
+        if (host.isAlive(target)) { this.leave(id, b, now); return; }
         b.kills.push({ victim: target, place: placeAt(host.map, p.x, p.y).name, at: now });
+        const tidy = host.roleOf(id).id === 'station_cleaner' && (s.abilityReadyAt[id] ?? 0) <= now;
+        if (tidy && Math.random() < 0.6) {
+          b.goal = null;
+          b.path = [];
+          b.waitUntil = now + rand(900, 2000);
+          b.after = () => {
+            host.act(id, 'DL_ABILITY', { targetId: target });
+            this.leave(id, b, Date.now());
+          };
+          return;
+        }
         this.leave(id, b, now);
       }
       return;
@@ -471,8 +659,9 @@ export class StationBots {
     if (now < b.ventUntil) return;
     const here = host.map.vents.find(v => v.id === s.vent[id]);
     if (!here) return;
+    const evil = host.isImpostor(id);
     const watched = this.living().some(o =>
-      o !== id && !host.isImpostor(o) && s.pose[o] && !s.vent[o]
+      o !== id && !(evil && host.isImpostor(o)) && s.pose[o] && !s.vent[o]
       && Math.hypot(s.pose[o].x - here.x, s.pose[o].y - here.y) < 420
       && canSee(host.geo, here.x, here.y, s.pose[o].x, s.pose[o].y, host.shut()));
     const justKilledHere = b.kills.some(k => k.place === placeAt(host.map, here.x, here.y).name && now - k.at < 20_000);
@@ -489,23 +678,63 @@ export class StationBots {
 
   /** Called by the rules as a kill happens. */
   sawKill(killerId: string, victimId: string, x: number, y: number) {
+    // A Sheriff who fires in front of people looks exactly like an impostor.
     this.witness(killerId, 'kill', victimId, x, y);
   }
 
   sawVent(whoId: string, x: number, y: number) {
+    if (this.host.roleOf(whoId).id === 'station_engineer' && this.brains[whoId]) this.brains[whoId].crawled = true;
     this.witness(whoId, 'vent', null, x, y);
   }
 
-  private witness(who: string, what: 'kill' | 'vent', victim: string | null, x: number, y: number) {
+  /** Somebody turned into somebody else, or back again. */
+  sawMorph(whoId: string, faceId: string, x: number, y: number) {
+    if (!this.host.state!.vent[whoId]) this.witness(whoId, 'morph', faceId, x, y, whoId);
+  }
+
+  sawBodyGo(whoId: string, victimId: string, x: number, y: number) {
+    this.witness(whoId, 'gone', victimId, x, y);
+  }
+
+  /** A shield was hit. Only its owner ever finds out. */
+  sawAttack(medicId: string, targetId: string) {
+    const b = this.brains[medicId];
+    if (!b) return;
+    b.saved.push(targetId);
+    b.suspicion[targetId] = -100;
+  }
+
+  /** A Tracker's signal, and what it suggests. */
+  sawTag(trackerId: string, face: string, x: number, y: number, inVent: boolean) {
+    const b = this.brains[trackerId];
+    if (!b || b.tail?.who !== face) return;
+    const place = placeAt(this.host.map, x, y).name;
+    if (b.tail.places[b.tail.places.length - 1] !== place) b.tail.places.push(place);
+    if (inVent && !b.tail.vented) {
+      b.tail.vented = true;
+      this.doubt(b, face, this.engineerAbout() ? 40 : 90);
+    }
+  }
+
+  /** Whether being seen in a vent has an innocent explanation in this game. */
+  private engineerAbout(): boolean {
+    return chanceOf(this.host.port.settings().deadlockRoles, 'station_engineer') !== 'off';
+  }
+
+  private witness(whoId: string, what: Deed, victim: string | null, x: number, y: number, as?: string) {
     const { host } = this;
     const players = host.port.players();
     const now = Date.now();
+    const who = as ?? host.faceOf(whoId);
     for (const id of this.living()) {
-      if (id === who || id === victim || !players[id].isBot || host.isImpostor(id)) continue;
+      if (id === whoId || (id === victim && what !== 'morph') || !players[id].isBot || host.isImpostor(id)) continue;
       if (host.state!.vent[id] || !host.sees(id, x, y)) continue;
       const b = (this.brains[id] ??= this.fresh());
-      b.witnessed.push({ who, what, victim, place: placeAt(host.map, x, y).name });
-      b.suspicion[who] = 100;
+      const place = placeAt(host.map, x, y).name;
+      b.witnessed.push({ who, what, victim, place });
+      // It knows perfectly well that it did not do that itself.
+      if (who === id) continue;
+      b.suspicion[who] = what === 'vent' && this.engineerAbout() ? Math.max(62, b.suspicion[who] ?? 0) : 100;
       b.after = null;
       this.idle(b, now, 500, 1100);
     }
@@ -531,6 +760,7 @@ export class StationBots {
       const note = (text: string) => host.port.remember(id, text);
       const lines: string[] = [];
       const evil = host.isImpostor(id);
+      const role = host.roleOf(id).id;
       const stops = b.trail.slice(-5);
       const route = stops.map(t => (t.doing ? `${t.place} (${t.doing})` : t.place)).join(', then ');
       const lastWork = [...b.trail].reverse().find(t => t.doing);
@@ -545,6 +775,8 @@ export class StationBots {
         for (const k of b.kills) {
           note(`You killed ${at(k.victim)} in ${k.place}. Do not admit it, and do not say you were there.`);
         }
+        const worn = host.state!.disguises[id];
+        if (worn) note(`You were disguised as ${at(worn)} when the meeting was called. Anyone who saw you saw them.`);
         const mates = host.state!.impostorIds.filter(i => i !== id);
         if (mates.length) note(`Your fellow impostor is ${mates.map(at).join(', ')}. Never accuse them.`);
         const alibi = pick(host.map.consoles.filter(c =>
@@ -557,14 +789,24 @@ export class StationBots {
       }
 
       for (const w of b.witnessed) {
-        const text = w.what === 'kill'
-          ? `You SAW ${at(w.who)} kill ${at(w.victim!)} in ${w.place}. This is certain. Say so and vote for them.`
-          : `You SAW ${at(w.who)} use a vent in ${w.place}. Only impostors can. This is certain.`;
+        if (w.who === id) {
+          note(`You SAW somebody wearing YOUR face ${w.what === 'kill' ? `kill ${at(w.victim!)}` : 'up to no good'} in ${w.place}. There is a Mimic.`);
+          lines.unshift(`Somebody who looked like me was in ${w.place}. It was not me. There is a Mimic.`);
+          continue;
+        }
+        const [text, line] = this.testimony(w, at);
         note(text);
-        lines.unshift(w.what === 'kill'
-          ? `It was ${at(w.who)}. I watched them kill ${at(w.victim!)} in ${w.place}.`
-          : `${at(w.who)} came through a vent in ${w.place}. I saw it.`);
+        lines.unshift(line);
       }
+      if (b.corpse && b.corpse.id !== bodyId && !players[b.corpse.id]?.isAlive) {
+        note(`You SAW ${at(b.corpse.id)}'s body in ${b.corpse.place}, and then it was gone. Somebody got rid of it.`);
+        lines.unshift(`I saw ${at(b.corpse.id)} dead in ${b.corpse.place}. Then the body was gone.`);
+      }
+      for (const o of b.actors) {
+        note(`You found ${at(o)} lying on the floor pretending to be dead. A Jester does that, and a Jester wants to be voted out.`);
+        lines.push(b.mood < 0.5 ? `${at(o)} was lying on the floor playing dead. Sus.` : `${at(o)} was playing dead. Do not give a Jester what they want.`);
+      }
+      this.trade(role, b, bodyId === null || id !== callerId ? null : bodyId, note, lines, at);
 
       if (!evil && bodyId) {
         const victim = b.seen[bodyId];
@@ -602,8 +844,79 @@ export class StationBots {
       if (bodyId && id === callerId) lines.unshift(`Found ${at(bodyId)} in ${bodyPlace}. Who was near there?`);
       if (!bodyId && id !== callerId) lines.push(`${at(callerId)}, why the button?`);
 
-      b.lines = lines;
+      b.lines = role === 'station_jester' ? this.nonsense(bodyId, at) : lines;
     }
+  }
+
+  /** What a witness knows, and how it would say it. */
+  private testimony(w: Brain['witnessed'][number], at: (id: string) => string): [string, string] {
+    const who = at(w.who);
+    switch (w.what) {
+      case 'kill':
+        return [
+          `You SAW ${who} kill ${at(w.victim!)} in ${w.place}. Say so. Only a Sheriff who shot an impostor could explain it.`,
+          `It was ${who}. I watched them kill ${at(w.victim!)} in ${w.place}.`,
+        ];
+      case 'morph':
+        return [
+          `You SAW ${who} change into ${at(w.victim!)}, or back again, in ${w.place}. ${who} is the Mimic, an impostor. This is certain.`,
+          `${who} is a Mimic. I saw them turn into ${at(w.victim!)} in ${w.place}, vote ${who}.`,
+        ];
+      case 'gone':
+        return [
+          `You SAW ${who} make ${at(w.victim!)}'s body disappear in ${w.place}. They are a Cleaner or a Scavenger, not crew.`,
+          `I saw ${who} get rid of ${at(w.victim!)}'s body in ${w.place}. That is who I would vote.`,
+        ];
+      default:
+        return this.engineerAbout()
+          ? [
+            `You SAW ${who} use a vent in ${w.place}. Impostors can, and so can the Engineer. Ask them.`,
+            `${who} came through a vent in ${w.place}. I saw it. Engineer or impostor?`,
+          ]
+          : [
+            `You SAW ${who} use a vent in ${w.place}. Only impostors can. This is certain.`,
+            `${who} came through a vent in ${w.place}. I saw it.`,
+          ];
+    }
+  }
+
+  /** What somebody with a trade learned from it. */
+  private trade(
+    role: string, b: Brain, found: string | null,
+    note: (text: string) => void, lines: string[], at: (id: string) => string
+  ) {
+    const s = this.host.state!;
+    if (role === 'station_medic') {
+      for (const o of b.saved) lines.unshift(`Medic here. My shield saved ${at(o)} from an attack, so it is not them.`);
+      const body = found && s.bodies.find(c => c.playerId === found);
+      if (body) lines.unshift(`${at(found)} died about ${Math.max(5, Math.round((Date.now() - body.at) / 5000) * 5)} seconds before I got there.`);
+    }
+    if (role === 'station_tracker' && b.tail && b.tail.places.length > 0) {
+      const route = b.tail.places.slice(-5).join(', then ');
+      note(`You tagged ${at(b.tail.who)}. They went: ${route}.${b.tail.vented ? ' They used the VENTS.' : ''}`);
+      lines.unshift(b.tail.vented
+        ? `I tagged ${at(b.tail.who)} and the signal went through a vent. Explain that.`
+        : `I am the Tracker. ${at(b.tail.who)} went ${route}.`);
+    }
+    if (role === 'station_sheriff' && b.shot) {
+      note(`You shot ${at(b.shot)} and you are still alive, so they were not crew.`);
+      lines.unshift(`I am the Sheriff. I shot ${at(b.shot)}, and they were not crew.`);
+    }
+    if (role === 'station_engineer' && b.crawled) {
+      note('You used the vents this round. If anyone saw you, tell them you are the Engineer.');
+      lines.unshift('If you saw me in a vent, that is my job. I am the Engineer.');
+    }
+  }
+
+  /** A Jester's idea of an alibi. */
+  private nonsense(bodyId: string | null, at: (id: string) => string): string[] {
+    const lines = [
+      'I was around. Does it matter where exactly?',
+      'I may have been in Storage. Or the Bridge. One of those.',
+      'Why is everyone looking at me?',
+    ];
+    if (bodyId) lines.push(`I may have walked past ${at(bodyId)}. I did not think it was important.`);
+    return lines.sort(() => Math.random() - 0.5);
   }
 
   /** Something true to say in a meeting when there is no AI to phrase it. */
@@ -621,6 +934,8 @@ export class StationBots {
     if (!b || !host.state) return null;
     const alive = this.living().filter(o => o !== id);
     const evil = host.isImpostor(id);
+    // Anything, so long as nobody agrees on anybody else.
+    if (host.roleOf(id).id === 'station_jester') return Math.random() < 0.5 ? pick(alive) : null;
 
     const score: Record<string, number> = {};
     for (const o of alive) score[o] = evil ? 0 : (b.suspicion[o] ?? 0);
@@ -630,8 +945,19 @@ export class StationBots {
     for (const m of chat) {
       if (m.senderId === id) continue;
       const text = m.content.toLowerCase();
+      // A vague alibi speaks against whoever gave it, once.
+      if (/does it matter|why is everyone looking|\bi may have\b/.test(text) && m.senderId in score && !heard.has(m.senderId)) {
+        heard.add(m.senderId);
+        score[m.senderId] += b.mood < 0.5 ? 13 : 5;
+      }
+      if (/\bengineer\b/.test(text) && /\bi am\b|\bi'm\b|\bmy job\b/.test(text) && m.senderId in score && !heard.has(m.senderId)) {
+        // Claiming it is cheap, so it only buys the benefit of the doubt.
+        heard.add(m.senderId);
+        score[m.senderId] -= 34;
+      }
+      const clears = /\bshield\b.*\bsaved\b|\bnot them\b/.test(text);
       const strong = /\b(saw|watched|caught)\b/.test(text) && /\b(kill|killed|vent|vented|venting)\b/.test(text);
-      const weak = /\b(sus|suspicious|vote|liar|lying|impostor|imposter|kill|killer|explain|it's|it was)\b|just before this|last i saw/.test(text);
+      const weak = clears || /\b(sus|suspicious|vote|liar|lying|impostor|imposter|kill|killer|explain|it's|it was)\b|just before this|last i saw/.test(text);
       if (!strong && !weak) continue;
       for (const o of alive) {
         if (o === m.senderId || !text.includes(this.name(o).toLowerCase())) continue;
@@ -639,8 +965,8 @@ export class StationBots {
         if (heard.has(key)) continue;
         heard.add(key);
         // An accuser it already distrusts carries less weight.
-        const trust = 1 - Math.min(0.8, (b.suspicion[m.senderId] ?? 0) / 100);
-        score[o] += (strong ? 40 : 15) * trust;
+        const trust = 1 - Math.min(0.8, Math.max(0, b.suspicion[m.senderId] ?? 0) / 100);
+        score[o] += (clears ? -40 : strong ? 40 : 15) * trust;
       }
     }
 

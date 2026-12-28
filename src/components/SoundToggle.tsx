@@ -17,11 +17,7 @@ export default function SoundToggle() {
 
   return (
     <button
-      onClick={() => {
-        const nowMuted = soundManager.toggleMuted();
-        // Unmuting mid-game should bring the loop straight back.
-        if (!nowMuted) soundManager.playBackgroundMusic();
-      }}
+      onClick={() => soundManager.toggleMuted()}
       title={muted ? 'Unmute sound' : 'Mute sound'}
       aria-label={muted ? 'Unmute sound' : 'Mute sound'}
       aria-pressed={muted}

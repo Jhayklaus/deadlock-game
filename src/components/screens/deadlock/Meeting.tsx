@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
 import { useGameStore } from '../../../lib/store';
 import { useVoting } from '../../../hooks/useVoting';
-import { soundManager } from '../../../lib/sound';
+import { stationScore } from '../../../lib/station/score';
 import { getConsole, getStationRoom } from '../../../data/stationMaps';
+import { stationRole } from '../../../data/stationRoles';
 import ChatBox from '../../ChatBox';
 import DeadChat from '../../DeadChat';
 import MobileChatDrawer from '../../MobileChatDrawer';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { Siren, SkipForward, CheckCircle, Check, Megaphone } from 'lucide-react';
+import { Siren, SkipForward, CheckCircle, Check, Info, Megaphone } from 'lucide-react';
 import CrewPortrait from './CrewPortrait';
 import { useSuits } from './useSuits';
 
@@ -36,8 +37,11 @@ export default function Meeting() {
   const { voteCounts, phase, selectedVote, setSelectedVote, hasVoted, handleVote, handleSkip } = useVoting();
 
   const suits = useSuits();
-  const isImpostor = myModeRoleId === 'station_impostor';
+  const role = stationRole(myModeRoleId);
+  const isImpostor = role.side === 'impostor';
   const call = deadlock.lastMeeting;
+  // Told to you alone, as the meeting was called.
+  const note = call && deadlock.note && deadlock.note.at >= call.at - 1500 ? deadlock.note.text : null;
   const caller = call ? players[call.callerId]?.name ?? 'Someone' : null;
   const victim = call?.bodyId ? players[call.bodyId]?.name ?? 'a crewmate' : null;
   const canVote = isAlive && phase === 'voting' && !hasVoted;
@@ -62,9 +66,15 @@ export default function Meeting() {
             <p className="mt-1 text-sm text-ink-muted">
               {!isAlive ? 'You can watch, but the living cannot hear you.'
                 : phase === 'day_discussion'
-                  ? isImpostor ? 'Say where you were, and hope nobody was watching.' : 'Say where you were and who you saw. The vote comes next.'
+                  ? isImpostor ? 'Say where you were, and hope nobody was watching.'
+                    : role.id === 'station_jester' ? 'Get them to vote for you. Do not look like you are trying.' : 'Say where you were and who you saw. The vote comes next.'
                   : hasVoted ? 'Vote cast. Waiting for the rest.' : 'Pick someone to eject, or skip.'}
             </p>
+            {isAlive && note && (
+              <p className="mx-auto mt-3 flex max-w-md items-center justify-center gap-2 rounded-xl border border-cyan-300/40 bg-cyan-950/60 px-3.5 py-2 text-sm text-cyan-50">
+                <Info size={15} className="shrink-0" /> <span>{note} <span className="text-cyan-200/70">Only you know this.</span></span>
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5" role={canVote ? 'radiogroup' : undefined} aria-label="The crew">
@@ -134,7 +144,7 @@ export default function Meeting() {
         {isAlive && (
           <Card variant="glass" padding="sm">
             <div className="mb-2 flex items-center justify-between text-xs">
-              <p className="font-semibold text-ink">{isImpostor ? 'Your cover story' : 'Your tasks'}</p>
+              <p className="font-semibold text-ink">{role.side === 'crew' ? 'Your tasks' : 'Your cover story'}</p>
               <p className="text-ink-muted">Station repairs: {deadlock.tasksCompleted}/{deadlock.tasksTotal}</p>
             </div>
             <ul className="space-y-1">
@@ -171,7 +181,7 @@ function CallSplash() {
 
   useEffect(() => {
     if (!show) return;
-    soundManager.playMeetingCall();
+    stationScore.sting(call?.bodyId ? 'report' : 'emergency');
     const t = setTimeout(() => setShow(false), SPLASH_MS);
     return () => clearTimeout(t);
   }, [show]);

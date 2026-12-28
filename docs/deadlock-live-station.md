@@ -14,8 +14,6 @@ where everything lives.
 | Three puzzles picked at random | Nineteen consoles across nine rooms, seventeen kinds of puzzle |
 | Dead players look at a card | Dead players become ghosts: drift through walls, watch, finish tasks |
 
-Roles are unchanged: **Crew** and **Impostor**.
-
 ## Controls
 
 | Action | Keyboard | Touch |
@@ -24,22 +22,65 @@ Roles are unchanged: **Crew** and **Impostor**.
 | Use (console, repair, emergency button) | `E` or `Space` | Use |
 | Report a body | `R` | Report |
 | Station map | `M` or `Tab` | Map |
-| **Crew:** motion scan | `F` | Scan |
-| **Impostor:** kill | `Q` | Kill |
-| **Impostor:** enter / leave a vent | `V` | Vent |
-| **Impostor:** travel between vents | arrows / `A` `D` | Tap the arrow |
+| Your role's ability | `F` | Named after it |
+| **Impostor, Sheriff:** kill, shoot | `Q` | Kill, Shoot |
+| **Impostor, Engineer:** enter / leave a vent | `V` | Vent |
+| **Impostor, Engineer:** travel between vents | arrows / `A` `D` | Tap the arrow |
 | **Impostor:** sabotage lights / doors / reactor | `1` `2` `3`, or from the map | Sabotage |
 | **Ghost:** open the chat | `T` | Chat |
 
-## Abilities
+## Roles
 
-- **Crew: motion scan.** For a few seconds, anything moving nearby shows as an
-  unnamed blip, through walls, in the dark, and inside vents. It says *someone
-  is there*, never who.
-- **Impostor: kill, vents, sabotage.** Killing needs reach and a clear line.
-  Vents hide you completely. Sabotage cuts the lights, seals a room of your
-  choice, or starts a reactor meltdown the crew must reach in time.
-  Impostors can also stand at a console and *pretend* to work.
+| Role | Side | What it does |
+| --- | --- | --- |
+| Crew | Crew | **Scan** (6 s, every 40 s): anything moving nearby shows as an unnamed blip, through walls, in the dark and inside vents |
+| Engineer | Crew | Uses the vents, 12 s at a time with a 20 s wait. **Override** fixes one sabotage a game from anywhere |
+| Medic | Crew | **Shield** one person a round: the next attack on them fails, and only the Medic and the attacker know. Reporting a body tells the Medic how long it had been there |
+| Tracker | Crew | **Tag** somebody and an arrow, and the map, show where they are. Tagging a Mimic in disguise shows the name they were using |
+| Sheriff | Crew | One bullet a round. Shoot anyone who is not crew and they die. Shoot crew and the Sheriff dies instead |
+| Jester | Neutral | Wins by being voted out. **Play dead** lies down like a body. It cannot be reported |
+| Scavenger | Neutral | Wins by **eating** two bodies, or three with nine or more players. Arrows lead to them |
+| Impostor | Impostor | Kills, vents, sabotages. Can stand at a console and pretend to work |
+| Mimic | Impostor | **Disguise** as anyone for 15 s, suit and name. Anyone watching sees the change |
+| Cleaner | Impostor | **Clean** a body away. It costs a full kill cooldown |
+
+Every Impostor can kill, vent and sabotage: lights, sealing a room, or a reactor
+meltdown the crew must reach in time. Mimic and Cleaner do something extra.
+
+The lobby sets each special role to Off, Maybe or Always. Left on Maybe, the
+Sheriff needs seven players and a neutral needs six; there is one neutral at
+most, or two from ten players. Neutrals do not count as crew: their tasks are
+only cover, and Impostors have to outlast them too.
+
+### Adding a role
+
+`src/data/stationRoles.ts` is the list. A new entry there gets a card, a
+settings switch, a button and its keys. Then give its ability a case in
+`StationHost.perform`, an icon in `Hud.tsx`, and something for bots to do with
+it in `bots.ts`.
+
+## Music
+
+Nothing here is a recording. `scripts/deadlock_score.py` builds every track from
+sine waves and noise and writes them to `public/audio/deadlock/`; change a note
+and run it again. One tune runs through the lot.
+
+| When | What plays |
+| --- | --- |
+| Walking about | `station`, a slow 83 second loop that picks up where it left off |
+| Lights out | `dark`, mostly a heartbeat |
+| Reactor meltdown | `meltdown`, exactly as long as the countdown, so the explosion lands on zero |
+| Body reported, button pressed | `report`, `emergency` |
+| Discussion, then the vote | `meeting`, then `vote`: the same bars with more going on, so one turns into the other mid-phrase |
+| Your role card, your death, an ejection | `reveal`, `death`, `eject` |
+| The end | `win`, `lose`, or `jester` if they fooled everybody |
+
+`src/lib/station/score.ts` plays it and `src/hooks/useSoundtrack.ts` decides
+which loop fits the moment. The files come to 3.8 MB, fetched once a Deadlock
+game starts, and never by somebody who is muted. The other modes still play the
+theme.
+
+If the length of a sabotage changes, `meltdown` has to change with it.
 
 ## How it runs
 
@@ -78,7 +119,11 @@ Things a player should not know are not sent, rather than sent and hidden:
 
 - someone inside a vent is absent from the position update;
 - ghost positions go only to the dead;
-- cooldowns, task lists and fellow impostors go only to their owner.
+- cooldowns, task lists and fellow impostors go only to their owner;
+- a disguised Mimic is sent under the name they are wearing, so no other browser
+  knows it is them;
+- a shield, a tag and a Medic's reading of a body go only to whoever they
+  concern.
 
 ### Leaving and coming back
 
@@ -93,15 +138,16 @@ Things a player should not know are not sent, rather than sent and hidden:
 
 ## Balance
 
-Impostor wins with nothing but bots at the table, 150 simulated games each, on
+Who wins with nothing but bots at the table, 150 simulated games each, on
 default settings:
 
-| Players | Impostors | Impostor wins | Typical length |
-| --- | --- | --- | --- |
-| 5 | 1 | 57% | 3.6 min |
-| 6 | 1 | 37% | 4.7 min |
-| 8 | 1 | 32% | 6.2 min |
-| 12 | 2 | 43% | 6.7 min |
+| Players | Impostors | Crew | Impostors | Jester | Scavenger | Typical length |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 1 | 40% | 60% | | | 3.4 min |
+| 6 | 1 | 47% | 42% | 5% | 5% | 4.0 min |
+| 8 | 1 | 55% | 27% | 7% | 11% | 5.2 min |
+| 12 | 2 | 51% | 27% | 19% | 2% | 5.4 min |
 
 People will play differently from bots, so treat these as a starting point. The
-knobs are in the lobby: impostors, tasks each, kill and sabotage cooldowns.
+knobs are in the lobby: impostors, tasks each, kill and sabotage cooldowns, and
+which roles are in play.

@@ -3,6 +3,8 @@ import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
 import { GameSettings } from '../lib/types';
 import { Settings, Clock, Users, Gavel, Radar, Eye, ChevronDown, Plus, Minus } from 'lucide-react';
+import type { RoleChance, StationRole } from '../data/stationRoles';
+import { chanceOf, OPTIONAL_ROLES, rolesInPlay, SIDE_NAMES } from '../data/stationRoles';
 import { VoiceRoomSetting } from './VoiceRoom';
 import { clsx } from 'clsx';
 
@@ -21,6 +23,41 @@ const ROLE_GROUPS = [
     roles: ['serial_killer', 'jester', 'survivor', 'executioner', 'witch'] as const,
   },
 ];
+
+const SIDE_TONES = { crew: 'text-accent', neutral: 'text-fuchsia-300', impostor: 'text-danger' } as const;
+
+const CHANCES: ReadonlyArray<[RoleChance, string]> = [['off', 'Off'], ['maybe', 'Maybe'], ['always', 'Always']];
+
+/** One Deadlock role: what it does, and whether it turns up. */
+function RoleRow({ role, chance, onChange }: {
+  role: StationRole; chance: RoleChance; onChange: (chance: RoleChance) => void;
+}) {
+  return (
+    <li className={clsx('rounded-xl border border-edge/60 bg-base/40 p-3', chance === 'off' && 'opacity-60')}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={clsx('text-sm font-semibold', SIDE_TONES[role.side])}>{role.name}</span>
+        <div role="radiogroup" aria-label={role.name} className="flex rounded-lg border border-edge/60 p-0.5">
+          {CHANCES.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={chance === value}
+              onClick={() => onChange(value)}
+              className={clsx(
+                'min-h-[32px] rounded-md px-2.5 text-xs font-semibold transition-colors',
+                chance === value ? 'bg-accent text-base' : 'text-ink-muted hover:text-ink'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">{role.brief}</p>
+    </li>
+  );
+}
 
 export default function GameSettingsUI() {
   const [rolesOpen, setRolesOpen] = useState(false);
@@ -60,6 +97,16 @@ export default function GameSettingsUI() {
              <span className="font-mono text-ink tabular">{settings.votingDuration}s</span>
           </div>
         </div>
+        {isDeadlock && rolesInPlay(settings.deadlockRoles).length > 0 && (
+          <div className="mt-5 w-full max-w-xs text-left">
+            <p className="mb-2 text-sm font-semibold text-ink">Roles you might get</p>
+            <ul className="space-y-1.5 text-xs leading-relaxed text-ink-muted">
+              {rolesInPlay(settings.deadlockRoles).map(r => (
+                <li key={r.id}><strong className={SIDE_TONES[r.side]}>{r.name}.</strong> {r.brief}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     );
   }
@@ -145,6 +192,32 @@ export default function GameSettingsUI() {
                 </div>
               </div>
             ))}
+
+            <div className="space-y-3 pt-2">
+              <div>
+                <p className="text-xs text-ink-muted font-bold uppercase">Special roles</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                  Maybe keeps people guessing. Always deals the role every game, as long as there is a seat for it.
+                </p>
+              </div>
+              {(['crew', 'neutral', 'impostor'] as const).map(side => (
+                <div key={side}>
+                  <p className="mb-1.5 text-xs font-semibold text-ink">{SIDE_NAMES[side]}</p>
+                  <ul className="space-y-1.5">
+                    {OPTIONAL_ROLES.filter(r => r.side === side).map(r => (
+                      <RoleRow
+                        key={r.id}
+                        role={r}
+                        chance={chanceOf(settings.deadlockRoles, r.id)}
+                        onChange={chance => networkManager.updateSettings({
+                          ...settings, deadlockRoles: { ...settings.deadlockRoles, [r.id]: chance },
+                        })}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

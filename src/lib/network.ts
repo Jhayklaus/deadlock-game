@@ -10,6 +10,8 @@ import { resolveNight, emptyNightActions, ABILITY_CHARGES } from './nightResolut
 import type { SabotageKind, ConnectionState } from './types';
 import { StationHost } from './station/host';
 import type { StationState } from './station/state';
+import { STATION_ROLES, stationRole } from '../data/stationRoles';
+import { winVerb } from './winner';
 import { stationWorld } from './station/world';
 import type { NightActions } from './nightResolution';
 // Side-effect import: registers all game modes into the registry
@@ -722,9 +724,8 @@ class NetworkManager {
           blank: 'Blank',
           frequency_spy: 'The Spy',
           frequency_civilian: 'Civilian',
-          station_impostor: 'Impostor',
-          station_crew: 'Crew',
       };
+      if (roleId in STATION_ROLES) return stationRole(roleId).name;
       return labels[roleId] ?? roleId.replace(/_/g, ' ');
   }
 
@@ -809,6 +810,10 @@ class NetworkManager {
               this.startImpostorGuessPhase(eliminatedId);
               return;
           }
+      }
+
+      if (eliminatedId && this.modeRoles[eliminatedId] === 'station_jester') {
+          this.hostPrivateState = { ...this.hostPrivateState, jesterOut: eliminatedId };
       }
 
       // Has anybody actually won? Voting out an innocent is NOT a loss — it
@@ -953,7 +958,7 @@ class NetworkManager {
 
   private broadcastModeGameOver(winnerId: string, winnerLabel: string, description: string) {
       const store = useGameStore.getState();
-      this.broadcastSystemMessage(`Game Over — ${winnerLabel} win! ${description}`);
+      this.broadcastSystemMessage(`Game Over — ${winnerLabel} ${winVerb(winnerLabel)}! ${description}`);
 
       // Reveal all words / numbers in host private state
       const revealPayload: Record<string, string | number | boolean | null> = {
@@ -1325,8 +1330,8 @@ class NetworkManager {
           });
       }
 
-      // Transition to Role Assignment Phase
-      const duration = 5000;
+      // Transition to Role Assignment Phase. Deadlock's cards take longer to read.
+      const duration = this.activeModeId === 'deadlock' ? 9000 : 5000;
       const timerEnd = Date.now() + duration;
 
       const phaseMsg: NetworkMessage = {
@@ -1973,18 +1978,19 @@ class NetworkManager {
           if (id === store.myId) stationWorld.receive(message);
           else if (!store.players[id]?.isBot) this.sendMessage(id, message);
       },
-      killed: (targetId, killerId) => {
+      killed: (targetId, killerId, reason) => {
           const store = useGameStore.getState();
           store.updatePlayer(targetId, { isAlive: false });
-          this.sendDeathInfo(targetId, `Killed in ${this.station.placeOf(targetId)}.`, [killerId]);
+          this.sendDeathInfo(
+              targetId,
+              reason ?? `Killed in ${this.station.placeOf(targetId)}.`,
+              killerId ? [killerId] : [],
+          );
           this.broadcastPlayerUpdate();
       },
       meeting: (callerId, bodyId, place) => this.startDeadlockMeeting(callerId, bodyId, place),
-      settle: ({ tasksCompleted, tasksTotal, reactorBlown }) => {
-          this.hostPrivateState = {
-              ...this.hostPrivateState, tasksCompleted, tasksTotal,
-              ...(reactorBlown ? { reactorBlown: true } : {}),
-          };
+      settle: facts => {
+          this.hostPrivateState = { ...this.hostPrivateState, ...facts };
           return this.checkDeadlockWin();
       },
       announce: text => this.broadcastSystemMessage(text),
@@ -2032,7 +2038,8 @@ class NetworkManager {
 
   sendDeadlockFix() { this.sendDeadlockAction('DL_FIX', {}); }
 
-  sendDeadlockScan() { this.sendDeadlockAction('DL_SCAN', {}); }
+  /** Public: this role's own ability, on somebody if it needs somebody. */
+  sendDeadlockAbility(targetId: string | null = null) { this.sendDeadlockAction('DL_ABILITY', { targetId }); }
 
   /** Public: report a body, or press the emergency button. */
   sendDeadlockMeeting(bodyId: string | null) { this.sendDeadlockAction('DL_MEETING', { bodyId }); }
@@ -2689,6 +2696,8 @@ class NetworkManager {
       case 'DL_TICK':
       case 'DL_GHOSTS':
       case 'DL_SCAN':
+      case 'DL_TRACK':
+      case 'DL_NOTE':
       case 'DL_FX':
           if (message.senderId === store.hostId) stationWorld.receive(message);
           break;

@@ -1,3 +1,5 @@
+import type { RoleChances, StationRoleId } from '../data/stationRoles';
+
 export type PlayerId = string;
 
 export type Role =
@@ -65,8 +67,7 @@ export type ModeRoleId =
   | 'blank'              // undercover: has no word at all
   | 'frequency_civilian' // frequency_spy: has the target number
   | 'frequency_spy'      // frequency_spy: has a divergent number
-  | 'station_crew'       // deadlock: runs tasks around the station
-  | 'station_impostor';  // deadlock: kills, and must not be caught
+  | StationRoleId;       // deadlock: see data/stationRoles.ts
 
 /** Who took a classic-mafia game. */
 export type ClassicWinner =
@@ -282,7 +283,7 @@ export interface DeadlockView {
   /** Console ids this player has been given. An impostor's are only cover. */
   myTasks: string[];
   myTasksDone: string[];
-  /** Fellow impostors. Empty for the crew. */
+  /** Fellow impostors, and whatever name one of them is going by. Empty for everyone else. */
   teammates: PlayerId[];
   /** Station-wide task progress. */
   tasksCompleted: number;
@@ -290,8 +291,23 @@ export interface DeadlockView {
   /** Times below are epoch ms on this computer's clock. */
   killReadyAt: number;
   sabotageReadyAt: number;
-  scanReadyAt: number;
-  scanUntil: number;
+  /** This role's own ability: when it is ready, and how long it is still running. */
+  abilityReadyAt: number;
+  abilityUntil: number;
+  /** Uses left, or null if there is no limit. */
+  abilityLeft: number | null;
+  /** An engineer's turn in the vents. */
+  ventReadyAt: number;
+  ventUntil: number;
+  /** Whose face a Mimic is wearing. */
+  disguise: PlayerId | null;
+  /** Who a Tracker has tagged, by the name they were going by. */
+  tagged: PlayerId | null;
+  /** A Scavenger's progress. */
+  eaten: number;
+  appetite: number;
+  /** Something only this player has been told. */
+  note: { text: string; at: number } | null;
   buttonReadyAt: number;
   /** Whether this player has spent their emergency meeting. */
   emergencyUsed: boolean;
@@ -324,6 +340,8 @@ export interface GameSettings {
   deadlockKillCooldown?: number;
   /** Seconds an impostor waits between sabotages. */
   deadlockSabotageCooldown?: number;
+  /** Which special roles may be dealt. Anything missing is a "maybe". */
+  deadlockRoles?: RoleChances;
 
   /** Give players with no night action a small task to do. Classic Mafia only. */
   nightTasksEnabled?: boolean;
@@ -412,7 +430,9 @@ export type MessageType =
   | 'DL_TICK'         // host → all: where everybody visible is
   | 'DL_GHOSTS'       // host → the dead: where the other dead are
   | 'DL_SCAN'         // host → one: movement picked up by their scan
-  | 'DL_FX'           // host → all: something happened at a spot
+  | 'DL_TRACK'        // host → one: where the person they tagged is
+  | 'DL_NOTE'         // host → one: something only they get to know
+  | 'DL_FX'           // host → whoever can see it: something happened at a spot
   | 'DL_CALL'         // host → all: a meeting was called, and why
   | 'TASK_COMPLETE'   // player → host: finished a night task
   | 'TASK_PROGRESS'   // host → all: town-wide task progress
@@ -614,8 +634,15 @@ export interface StationYouMessage extends BaseMessage {
     teammates: PlayerId[];
     killIn: number;
     sabotageIn: number;
-    scanIn: number;
-    scanFor: number;
+    abilityIn: number;
+    abilityFor: number;
+    abilityLeft: number | null;
+    ventIn: number;
+    ventFor: number;
+    disguise: PlayerId | null;
+    tagged: PlayerId | null;
+    eaten: number;
+    appetite: number;
     buttonIn: number;
     emergencyUsed: boolean;
   };
@@ -640,9 +667,21 @@ export interface StationScanMessage extends BaseMessage {
   payload: { blips: number[] };
 }
 
+export interface StationTrackMessage extends BaseMessage {
+  type: 'DL_TRACK';
+  payload: { x: number; y: number };
+}
+
+export interface StationNoteMessage extends BaseMessage {
+  type: 'DL_NOTE';
+  payload: { text: string };
+}
+
+export type StationEffect = 'vent' | 'kill' | 'shot' | 'shield' | 'morph' | 'gone';
+
 export interface StationFxMessage extends BaseMessage {
   type: 'DL_FX';
-  payload: { kind: 'vent' | 'kill'; x: number; y: number };
+  payload: { kind: StationEffect; x: number; y: number };
 }
 
 export interface StationCallMessage extends BaseMessage {
@@ -731,6 +770,8 @@ export type NetworkMessage =
   | StationPositionMessage
   | StationTickMessage
   | StationScanMessage
+  | StationTrackMessage
+  | StationNoteMessage
   | StationFxMessage
   | StationCallMessage
   | ModeAssignMessage

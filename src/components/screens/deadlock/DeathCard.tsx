@@ -1,13 +1,16 @@
 import { useEffect } from 'react';
 import { useGameStore } from '../../../lib/store';
+import { sideOf } from '../../../data/stationRoles';
 import CrewPortrait from './CrewPortrait';
 
 /** The last thing you see alive: who did it. */
 export default function DeathCard({ onClose }: { onClose: () => void }) {
-  const { players, myId, myKilledBy, colors } = useGameStore(state => ({
+  const { players, myId, myKilledBy, myDeathReason, side, colors } = useGameStore(state => ({
     players: state.players,
     myId: state.myId,
     myKilledBy: state.myKilledBy,
+    myDeathReason: state.myDeathReason,
+    side: sideOf(state.myModeRoleId),
     colors: state.deadlock.colors,
   }));
   const killer = Object.values(players).find(p => p.name === myKilledBy);
@@ -28,10 +31,12 @@ export default function DeathCard({ onClose }: { onClose: () => void }) {
         <CrewPortrait suit={colors[myId] ?? 0} size={92} pose="body" />
       </span>
       <span className="mt-6 px-4 text-center font-display text-3xl text-red-200 sm:text-4xl">
-        {myKilledBy ? `${myKilledBy} killed you` : 'You were killed'}
+        {myKilledBy ? `${myKilledBy} killed you` : 'You are dead'}
       </span>
       <span className="mt-2 max-w-sm px-4 text-center text-sm text-red-100/80">
-        You are a ghost now. Walls will not stop you, and finishing your tasks still helps the crew.
+        {!myKilledBy && myDeathReason && <span className="mb-1 block text-[1rem] text-red-100">{myDeathReason}</span>}
+        You are a ghost now. Walls will not stop you
+        {side === 'crew' ? ', and finishing your tasks still helps the crew.' : side === 'impostor' ? ', and you can still sabotage.' : '.'}
       </span>
     </button>
   );

@@ -11,14 +11,16 @@
  * only ever answers if it disagrees, by raising your sequence number.
  */
 import { useGameStore } from '../store';
-import type { NetworkMessage } from '../types';
+import type { NetworkMessage, StationEffect } from '../types';
+import { stationRole } from '../../data/stationRoles';
 import type { StationConsole, StationMap } from '../../data/stationMaps';
 import { getConsole, getStationMap } from '../../data/stationMaps';
 import type { StationGeometry } from './geometry';
 import { canSee, getGeometry, placeAt, shutDoors, slide } from './geometry';
 import {
-  BUTTON_RANGE, CREW_SIGHT, DARK_SIGHT, GHOST_SPEED, IMPOSTOR_SIGHT, KILL_RANGE, REPORT_RANGE,
-  TICK_HZ, USE_RANGE, VENT_RANGE, VENT_SIGHT, WALK_SPEED,
+  BODY_RANGE, BUTTON_RANGE, CREW_SIGHT, DARK_SIGHT, GHOST_SPEED, IMPOSTOR_SIGHT, KILL_RANGE,
+  maskOf, REPORT_RANGE, SHOT_RANGE, TICK_HZ, TOUCH_RANGE, TRACK_MS, USE_RANGE, VENT_RANGE,
+  VENT_SIGHT, WALK_SPEED,
 } from './state';
 
 interface Sample { t: number; x: number; y: number; f: number; a: number }
@@ -38,7 +40,7 @@ export interface Actor {
   samples: Sample[];
 }
 
-export interface Effect { kind: 'vent' | 'kill'; x: number; y: number; at: number }
+export interface Effect { kind: StationEffect; x: number; y: number; at: number }
 export interface Blip { x: number; y: number; at: number }
 
 /** Everything the buttons and labels need, recomputed as you move. */
@@ -47,14 +49,18 @@ export interface Hud {
   use: { kind: 'task' | 'fake' | 'repair' | 'button'; id: string; label: string } | null;
   reportId: string | null;
   killId: string | null;
+  /** The person or body this role's ability would be used on. */
+  aimId: string | null;
   ventId: string | null;
   vented: boolean;
+  /** A Jester on the floor. */
+  lying: boolean;
   /** Nothing has come from the host for a while, so nobody else is moving. */
   adrift: boolean;
 }
 
 const EMPTY_HUD: Hud = {
-  place: '', use: null, reportId: null, killId: null, ventId: null, vented: false,
+  place: '', use: null, reportId: null, killId: null, aimId: null, ventId: null, vented: false, lying: false,
   adrift: false,
 };
 
@@ -73,13 +79,16 @@ class StationWorld {
   actors = new Map<string, Actor>();
   effects: Effect[] = [];
   blips: Blip[] = [];
-  scanStartedAt = 0;
+  /** Where the person a Tracker tagged was last heard from. */
+  track: Blip | null = null;
   sight = CREW_SIGHT;
 
   /** Set by whatever is reading the keyboard or the stick. Length 0 to 1. */
   input = { x: 0, y: 0 };
   /** At a console: no walking, and others see you working. */
   busy = false;
+  /** A Jester lying on the floor. Walking gets them up again. */
+  lying = false;
 
   hud: Hud = EMPTY_HUD;
   private listeners = new Set<() => void>();
@@ -95,6 +104,8 @@ class StationWorld {
     this.actors.clear();
     this.effects = [];
     this.blips = [];
+    this.track = null;
+    this.lying = false;
     this.input = { x: 0, y: 0 };
     this.busy = false;
     this.clockOffset = null;
@@ -110,8 +121,8 @@ class StationWorld {
 
   private setHud(next: Hud) {
     const a = this.hud;
-    if (a.place === next.place && a.reportId === next.reportId && a.killId === next.killId
-      && a.ventId === next.ventId && a.vented === next.vented && a.adrift === next.adrift
+    if (a.place === next.place && a.reportId === next.reportId && a.killId === next.killId && a.aimId === next.aimId
+      && a.ventId === next.ventId && a.vented === next.vented && a.lying === next.lying && a.adrift === next.adrift
       && a.use?.id === next.use?.id && a.use?.kind === next.use?.kind) return;
     this.hud = next;
     this.listeners.forEach(fn => fn());
@@ -142,14 +153,22 @@ class StationWorld {
           this.lastSent.a = -1;
         }
         this.vent = p.vent;
+        if (!p.tagged) this.track = null;
         store.setDeadlock({
           myTasks: p.tasks,
           myTasksDone: p.done,
           teammates: p.teammates,
           killReadyAt: now + p.killIn,
           sabotageReadyAt: now + p.sabotageIn,
-          scanReadyAt: now + p.scanIn,
-          scanUntil: p.scanFor > 0 ? now + p.scanFor : 0,
+          abilityReadyAt: now + p.abilityIn,
+          abilityUntil: p.abilityFor > 0 ? now + p.abilityFor : 0,
+          abilityLeft: p.abilityLeft,
+          ventReadyAt: now + p.ventIn,
+          ventUntil: p.ventFor > 0 ? now + p.ventFor : 0,
+          disguise: p.disguise,
+          tagged: p.tagged,
+          eaten: p.eaten,
+          appetite: p.appetite,
           buttonReadyAt: now + p.buttonIn,
           emergencyUsed: p.emergencyUsed,
         });
@@ -163,6 +182,12 @@ class StationWorld {
         for (let i = 0; i + 1 < message.payload.blips.length; i += 2) {
           this.blips.push({ x: message.payload.blips[i], y: message.payload.blips[i + 1], at: now });
         }
+        return;
+      case 'DL_TRACK':
+        this.track = { ...message.payload, at: now };
+        return;
+      case 'DL_NOTE':
+        store.setDeadlock({ note: { text: message.payload.text, at: now } });
         return;
       case 'DL_FX':
         this.effects.push({ ...message.payload, at: now });
@@ -180,11 +205,13 @@ class StationWorld {
       ? offset
       : Math.min(this.clockOffset + 0.4, offset);
 
-    const myId = useGameStore.getState().myId;
+    const { myId, deadlock } = useGameStore.getState();
+    // In disguise the room sees me as somebody else, and so does this message.
+    const myMask = deadlock.disguise ? maskOf(deadlock.disguise) : myId;
     const present = new Set<string>();
     for (const [id, x, y, f, a] of rows) {
       present.add(id);
-      if (id === myId) continue;
+      if (id === myId || id === myMask) continue;
       let actor = this.actors.get(id);
       if (!actor || actor.ghost !== ghosts) {
         actor = { id, x, y, face: f, action: a, shown: 0, gait: 0, ghost: ghosts, samples: [] };
@@ -208,7 +235,7 @@ class StationWorld {
     const store = useGameStore.getState();
     const alive = !!store.players[store.myId]?.isAlive;
     const dl = store.deadlock;
-    const impostor = store.myModeRoleId === 'station_impostor';
+    const role = stationRole(store.myModeRoleId);
     const now = Date.now();
     const shut = dl.sabotage?.kind === 'doors' ? shutDoors(this.map, dl.sabotage.roomId) : [];
 
@@ -217,6 +244,7 @@ class StationWorld {
     const pushing = Math.hypot(input.x, input.y);
     const canMove = this.seq >= 0 && !this.vent && !this.busy;
     me.moving = false;
+    if (pushing > 0.12 || !alive || this.busy) this.lying = false;
     if (canMove && pushing > 0.12) {
       const speed = (alive ? WALK_SPEED : GHOST_SPEED) * Math.min(1, pushing);
       const dx = (input.x / pushing) * speed * dt;
@@ -239,12 +267,12 @@ class StationWorld {
       me.x = to.x;
       me.y = to.y;
     }
-    me.action = this.busy ? 2 : me.moving ? 1 : 0;
+    me.action = this.lying ? 3 : this.busy ? 2 : me.moving ? 1 : 0;
 
     // Sight eases towards its target, so the lights fail rather than blink.
     const wanted = !alive ? 900
       : this.vent ? VENT_SIGHT
-      : impostor ? IMPOSTOR_SIGHT
+      : role.side === 'impostor' ? IMPOSTOR_SIGHT
       : dl.sabotage?.kind === 'lights' ? DARK_SIGHT : CREW_SIGHT;
     this.sight += (wanted - this.sight) * Math.min(1, dt * 4);
 
@@ -259,7 +287,9 @@ class StationWorld {
     this.effects = this.effects.filter(e => now - e.at < 1400);
     this.blips = this.blips.filter(b => now - b.at < 1500);
 
-    this.updateHud(alive, impostor);
+    if (this.track && now - this.track.at > TRACK_MS * 5) this.track = null;
+
+    this.updateHud(alive);
 
     // Tell the host, if there is anything to tell.
     if (this.seq < 0 || this.vent) return null;
@@ -309,9 +339,10 @@ class StationWorld {
     return Math.hypot(x - this.me.x, y - this.me.y) <= range;
   }
 
-  private updateHud(alive: boolean, impostor: boolean) {
-    const store = useGameStore.getState();
-    const dl = store.deadlock;
+  private updateHud(alive: boolean) {
+    const { deadlock: dl, myModeRoleId } = useGameStore.getState();
+    const role = stationRole(myModeRoleId);
+    const impostor = role.side === 'impostor';
     const { me, map } = this;
     const place = placeAt(map, me.x, me.y).name;
     const adrift = this.heardAt > 0 && performance.now() - this.heardAt > ADRIFT_MS;
@@ -340,7 +371,7 @@ class StationWorld {
         bestD = d;
       }
       if (best) {
-        if (!impostor) use = { kind: 'task', id: best.id, label: best.name };
+        if (role.side === 'crew') use = { kind: 'task', id: best.id, label: best.name };
         else if (alive) use = { kind: 'fake', id: best.id, label: best.name };
       }
     }
@@ -350,20 +381,30 @@ class StationWorld {
 
     let reportId: string | null = null;
     let killId: string | null = null;
+    let aimId: string | null = null;
     let ventId: string | null = null;
     if (alive) {
       reportId = dl.bodies.find(b => this.near(b.x, b.y, REPORT_RANGE) && this.inSight(b.x, b.y))?.playerId ?? null;
-      if (impostor) {
-        let bestD = KILL_RANGE;
-        for (const a of this.actors.values()) {
-          if (a.ghost || a.shown < 0.4 || dl.teammates.includes(a.id)) continue;
-          const d = Math.hypot(a.x - me.x, a.y - me.y);
-          if (d < bestD && this.inSight(a.x, a.y)) { bestD = d; killId = a.id; }
-        }
-        ventId = map.vents.find(v => this.near(v.x, v.y, VENT_RANGE))?.id ?? null;
+      if (role.canKill) killId = this.nearest(role.side === 'impostor' ? KILL_RANGE : SHOT_RANGE, dl.teammates);
+      if (role.canVent) ventId = map.vents.find(v => this.near(v.x, v.y, VENT_RANGE))?.id ?? null;
+      if (role.ability?.aim === 'player') aimId = this.nearest(TOUCH_RANGE);
+      if (role.ability?.aim === 'body') {
+        aimId = dl.bodies.find(b => this.near(b.x, b.y, BODY_RANGE) && this.inSight(b.x, b.y))?.playerId ?? null;
       }
     }
-    this.setHud({ place, use, reportId, killId, ventId, vented: false, adrift });
+    this.setHud({ place, use, reportId, killId, aimId, ventId, vented: false, lying: this.lying, adrift });
+  }
+
+  /** The closest living person in plain sight. */
+  private nearest(range: number, except: ReadonlyArray<string> = []): string | null {
+    let id: string | null = null;
+    let best = range;
+    for (const a of this.actors.values()) {
+      if (a.ghost || a.shown < 0.4 || except.includes(a.id)) continue;
+      const d = Math.hypot(a.x - this.me.x, a.y - this.me.y);
+      if (d < best && this.inSight(a.x, a.y)) { best = d; id = a.id; }
+    }
+    return id;
   }
 
   /** The consoles worth pointing at: a repair first, otherwise your own tasks. */
@@ -371,7 +412,7 @@ class StationWorld {
     const { deadlock: dl, myModeRoleId } = useGameStore.getState();
     const sab = dl.sabotage;
     const out: Array<{ console: StationConsole; urgent: boolean }> = [];
-    if (sab && sab.kind !== 'doors' && myModeRoleId !== 'station_impostor') {
+    if (sab && sab.kind !== 'doors' && stationRole(myModeRoleId).side !== 'impostor') {
       out.push({ console: this.map.repairs[sab.kind], urgent: true });
     }
     for (const id of dl.myTasks) {

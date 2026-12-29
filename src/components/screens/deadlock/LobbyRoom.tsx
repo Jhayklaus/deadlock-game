@@ -4,6 +4,7 @@ import { clsx } from 'clsx';
 import GameSettingsUI from '../../GameSettingsUI';
 import ModeSelector from '../../ModeSelector/ModeSelector';
 import { VoiceRoomBar } from '../../VoiceRoom';
+import HostSeat from '../../watching/HostSeat';
 import { Users, Play, Bot, Crown, X, Radar } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
@@ -48,6 +49,7 @@ export default function LobbyRoom() {
               </Badge>
             </div>
 
+            <HostSeat className="mb-4" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {Object.values(players).map(player => (
                 <div key={player.id} className={clsx(
@@ -83,6 +85,7 @@ export default function LobbyRoom() {
                 </div>
               ))}
             </div>
+
 
             {isHost && (
               <div className="flex flex-col sm:flex-row gap-2.5 mt-5 pt-5 border-t border-edge/50">

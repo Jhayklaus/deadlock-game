@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../lib/store';
+import { isWatching, useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
 import { soundManager } from '../lib/sound';
 import ChatBox from './ChatBox';
@@ -8,12 +8,13 @@ import { Trophy, Skull, Crown, RotateCcw, User } from 'lucide-react';
 import MobileChatDrawer from './MobileChatDrawer';
 
 export default function GameOver() {
-  const { winner, allRoles, players, myId, hostId } = useGameStore(state => ({
+  const { winner, allRoles, players, myId, hostId, watching } = useGameStore(state => ({
     winner: state.winner,
     allRoles: state.allRoles,
     players: state.players,
     myId: state.myId,
-    hostId: state.hostId
+    hostId: state.hostId,
+    watching: isWatching(state),
   }));
 
   useEffect(() => {
@@ -22,10 +23,10 @@ export default function GameOver() {
 
   if (!winner || !allRoles) return null;
 
-  const isWinner = (winner === 'town' && allRoles[myId] !== 'mafia' && allRoles[myId] !== 'serial_killer' && allRoles[myId] !== 'jester') ||
+  const isWinner = !watching && ((winner === 'town' && allRoles[myId] !== 'mafia' && allRoles[myId] !== 'serial_killer' && allRoles[myId] !== 'jester') ||
                    (winner === 'mafia' && allRoles[myId] === 'mafia') ||
                    (winner === 'serial_killer' && allRoles[myId] === 'serial_killer') ||
-                   (winner === 'jester' && allRoles[myId] === 'jester');
+                   (winner === 'jester' && allRoles[myId] === 'jester'));
                    
   const isHost = myId === hostId;
 
@@ -42,7 +43,7 @@ export default function GameOver() {
           )} />
           
           <div className="relative z-10 flex flex-col items-center">
-            {isWinner ? (
+            {isWinner || watching ? (
               <Trophy size={64} className="text-amber-400 mb-6 drop-shadow-lg" />
             ) : (
               <Skull size={64} className="text-ink-muted mb-6" />
@@ -60,8 +61,8 @@ export default function GameOver() {
                "Town Wins!"}
             </h2>
             
-            <p className={clsx("text-2xl font-bold tracking-widest uppercase", isWinner ? "text-amber-400" : "text-ink-muted")}>
-              {isWinner ? "Victory" : "Defeat"}
+            <p className={clsx("text-2xl font-bold tracking-widest uppercase", isWinner || watching ? "text-amber-400" : "text-ink-muted")}>
+              {watching ? "You were watching" : isWinner ? "Victory" : "Defeat"}
             </p>
           </div>
         </div>

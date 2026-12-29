@@ -73,6 +73,7 @@ The game cycles through **Day** and **Night** phases:
   - **Dead Chat:** For eliminated players (and the Medium).
 - **Mobile-First Design:** Responsive UI with specialized mobile chat drawers and optimized layouts.
 - **Host Controls:** Kick players, add bots, and customize game settings.
+- **Watch Instead of Play:** The host can sit a game out and see all of it: every role, every move and every vote, in any mode. It works with nothing but bots in the room.
 - **Smart AI Bots:** Intelligent bots powered by LLMs (Gemini/DeepSeek) that converse, vote, and perform night actions based on their role and personality.
 
 ## 📡 Connection Model
@@ -283,7 +284,7 @@ button hands out.
 1. **Host a Game:** Create a lobby, then hit **Copy invite link** and send it to friends — it carries both the mode and the room code. The code on its own still works for anyone typing it in.
 2. **Join a Game:** Enter a Room ID to join an existing lobby.
 3. **Setup:** The host can configure game settings (role counts, phase durations) and add bots if needed.
-4. **Start:** Once everyone is ready, the host starts the game.
+4. **Start:** Once everyone is ready, the host starts the game. To see how the bots play, switch the lobby from **Play** to **Watch**, add bots, and start.
 5. **Night Phase:** Special roles act — the Mafia pick a target, the Doctor
    protects, the Detective investigates, the Escort blocks, the Veteran can go
    on alert. Everyone else gets a quick task to pass the time.

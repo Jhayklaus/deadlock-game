@@ -289,7 +289,6 @@ export class StationTiles {
   private readonly shapes: Shape[];
   private readonly shade: HTMLCanvasElement;
   private tiles = new Map<string, { canvas: HTMLCanvasElement; used: number }>();
-  private scale = 0;
   private stamp = 0;
 
   constructor(private readonly map: StationMap, private readonly geo: StationGeometry) {
@@ -300,20 +299,28 @@ export class StationTiles {
   /** Forgets every tile, e.g. once the stencil font has loaded. */
   clear() { this.tiles.clear(); }
 
-  /** Copies the visible part of the station. The context is in screen pixels. */
-  draw(ctx: Ctx, camX: number, camY: number, scale: number, width: number, height: number) {
-    if (scale !== this.scale) {
-      this.scale = scale;
-      this.tiles.clear();
-    }
+  /**
+   * Copies the visible part of the station. The context is in screen pixels.
+   *
+   * `detail` is the scale the tiles are painted at. A camera that zooms keeps
+   * it the same while `scale` moves, and gets a few new tiles a frame when it
+   * changes instead of all of them at once.
+   */
+  draw(ctx: Ctx, camX: number, camY: number, scale: number, width: number, height: number, detail = scale) {
     this.stamp += 1;
+    let budget = detail === scale ? Infinity : 3;
     const x0 = Math.floor(camX / TILE);
     const y0 = Math.floor(camY / TILE);
     const x1 = Math.floor((camX + width / scale) / TILE);
     const y1 = Math.floor((camY + height / scale) / TILE);
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        const tile = this.tile(tx, ty);
+        let tile = this.known(tx, ty, detail);
+        if (!tile && budget <= 0) tile = this.stale(tx, ty);
+        if (!tile) {
+          tile = this.tile(tx, ty, detail);
+          budget -= 1;
+        }
         if (!tile) continue;
         // Rounded at both edges, so neighbours meet without a hairline.
         const left = Math.round((tx * TILE - camX) * scale);
@@ -328,14 +335,25 @@ export class StationTiles {
     }
   }
 
-  private tile(tx: number, ty: number): HTMLCanvasElement | null {
-    if (tx < -1 || ty < -1 || tx * TILE > this.map.width + 200 || ty * TILE > this.map.height + 200) return null;
-    const key = `${tx},${ty}`;
-    const known = this.tiles.get(key);
-    if (known) { known.used = this.stamp; return known.canvas; }
+  private known(tx: number, ty: number, detail: number): HTMLCanvasElement | null {
+    const tile = this.tiles.get(`${tx},${ty}@${detail}`);
+    if (!tile) return null;
+    tile.used = this.stamp;
+    return tile.canvas;
+  }
 
+  /** The same tile, painted for some other scale. */
+  private stale(tx: number, ty: number): HTMLCanvasElement | null {
+    const prefix = `${tx},${ty}@`;
+    for (const [key, tile] of this.tiles) if (key.startsWith(prefix)) return tile.canvas;
+    return null;
+  }
+
+  private tile(tx: number, ty: number, detail: number): HTMLCanvasElement | null {
+    if (tx < -1 || ty < -1 || tx * TILE > this.map.width + 200 || ty * TILE > this.map.height + 200) return null;
+    const key = `${tx},${ty}@${detail}`;
     const canvas = document.createElement('canvas');
-    const px = Math.ceil(TILE * this.scale);
+    const px = Math.ceil(TILE * detail);
     canvas.width = px;
     canvas.height = px;
     const ctx = canvas.getContext('2d')!;

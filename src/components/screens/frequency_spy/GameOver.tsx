@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../../../lib/store';
+import { isWatching, useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
 import ChatBox from '../../ChatBox';
@@ -34,7 +34,7 @@ function SpectrumReveal({ value, lowLabel, highLabel, label, color }: {
 }
 
 export default function GameOver() {
-  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, myAssignedNumber, myAssignedCategory, myAssignedWord, players, myId, hostId, allModeRoles } = useGameStore(state => ({
+  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, myAssignedNumber, myAssignedCategory, myAssignedWord, players, myId, hostId, allModeRoles, watching } = useGameStore(state => ({
     modeWinnerId: state.modeWinnerId,
     modeWinnerLabel: state.modeWinnerLabel,
     modeWinnerDescription: state.modeWinnerDescription,
@@ -45,6 +45,7 @@ export default function GameOver() {
     myId: state.myId,
     hostId: state.hostId,
     allModeRoles: state.allModeRoles,
+    watching: isWatching(state),
   }));
 
   useEffect(() => { soundManager.playVictorySound(); }, []);
@@ -63,7 +64,7 @@ export default function GameOver() {
         <div className="p-6 md:p-12 text-center border-b border-cyan-800/30 relative overflow-hidden">
           <div className="absolute inset-0 opacity-8" style={{ backgroundColor: winnerColor }} />
           <div className="relative z-10 flex flex-col items-center">
-            {iWon
+            {iWon || watching
               ? <Trophy size={64} className="text-amber-400 mb-6" />
               : <Skull size={64} className="mb-6" style={{ color: winnerColor }} />
             }
@@ -75,9 +76,9 @@ export default function GameOver() {
             </div>
             {/* Your own result, which this screen never showed. */}
             <p className={`text-2xl font-bold tracking-widest uppercase font-share-tech ${
-              iWon ? 'text-amber-400' : 'text-cyan-700'
+              iWon || watching ? 'text-amber-400' : 'text-cyan-700'
             }`}>
-              {iWon ? 'Signal Locked' : 'Off Frequency'}
+              {watching ? 'You were watching' : iWon ? 'Signal Locked' : 'Off Frequency'}
             </p>
             {modeWinnerDescription && (
               <p className="text-cyan-300/60 mt-4 max-w-md font-share-tech">{modeWinnerDescription}</p>

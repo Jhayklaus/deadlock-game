@@ -1,5 +1,5 @@
-import { useGameStore } from './lib/store';
-import { useEffect, Suspense } from 'react';
+import { isWatching, useGameStore } from './lib/store';
+import { lazy, useEffect, Suspense } from 'react';
 import { useSoundtrack } from './hooks/useSoundtrack';
 import { networkManager } from './lib/network';
 import Layout from './components/Layout';
@@ -9,6 +9,14 @@ import TrialPhase from './components/TrialPhase';
 import ModePicker from './components/screens/ModePicker';
 import PreJoinCard from './components/screens/PreJoinCard';
 import { getScreens } from './components/screens/screenRegistry';
+import type { GamePhase } from './lib/types';
+
+const WatchTable = lazy(() => import('./components/watching/WatchTable'));
+
+/** Phases a watching host sees in full, on one screen, whatever the mode. */
+const TABLE_PHASES: ReadonlyArray<GamePhase> = [
+  'role_assignment', 'night', 'day_discussion', 'voting', 'trial_defense', 'trial_verdict', 'impostor_guess',
+];
 
 function LoadingFallback() {
   return (
@@ -19,7 +27,7 @@ function LoadingFallback() {
 }
 
 function App() {
-  const { phase, myId, hostId, roomCode, players, uiScreen, gameMode } = useGameStore(state => ({
+  const { phase, myId, hostId, roomCode, players, uiScreen, gameMode, watching } = useGameStore(state => ({
     phase: state.phase,
     myId: state.myId,
     hostId: state.hostId,
@@ -27,6 +35,7 @@ function App() {
     players: state.players,
     uiScreen: state.uiScreen,
     gameMode: state.gameMode,
+    watching: isWatching(state),
   }));
 
   useSoundtrack();
@@ -75,20 +84,22 @@ function App() {
   const DayPhase = screens.dayPhase;
   const GameOver = screens.gameOver;
   const ImpostorGuess = screens.impostorGuess;
-  const Station = screens.station;
+  const Station = watching ? screens.watchStation : screens.station;
+  const atTable = watching && TABLE_PHASES.includes(phase);
   const Elimination = screens.elimination ?? EliminationReveal;
 
   return (
     <Layout>
       <Suspense fallback={<LoadingFallback />}>
         {phase === 'lobby' && <Lobby />}
-        {phase === 'role_assignment' && <RoleReveal />}
-        {phase === 'night' && <NightPhase />}
-        {(phase === 'day_discussion' || phase === 'voting') && <DayPhase />}
-        {(phase === 'trial_defense' || phase === 'trial_verdict') && <TrialPhase />}
+        {atTable && <WatchTable />}
+        {!atTable && phase === 'role_assignment' && <RoleReveal />}
+        {!atTable && phase === 'night' && <NightPhase />}
+        {!atTable && (phase === 'day_discussion' || phase === 'voting') && <DayPhase />}
+        {!atTable && (phase === 'trial_defense' || phase === 'trial_verdict') && <TrialPhase />}
         {phase === 'elimination_reveal' && <Elimination />}
         {phase === 'roaming' && Station && <Station />}
-        {phase === 'impostor_guess' && ImpostorGuess && <ImpostorGuess />}
+        {!atTable && phase === 'impostor_guess' && ImpostorGuess && <ImpostorGuess />}
         {phase === 'game_over' && <GameOver />}
       </Suspense>
     </Layout>

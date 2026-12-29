@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../../../lib/store';
+import { isWatching, useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
 import ChatBox from '../../ChatBox';
@@ -9,7 +9,7 @@ import { clsx } from 'clsx';
 import { didIWin } from '../../../lib/winner';
 
 export default function GameOver() {
-  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, myId, hostId, allModeRoles } = useGameStore(state => ({
+  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, myId, hostId, allModeRoles, watching } = useGameStore(state => ({
     modeWinnerId: state.modeWinnerId,
     modeWinnerLabel: state.modeWinnerLabel,
     modeWinnerDescription: state.modeWinnerDescription,
@@ -17,6 +17,7 @@ export default function GameOver() {
     myId: state.myId,
     hostId: state.hostId,
     allModeRoles: state.allModeRoles,
+    watching: isWatching(state),
   }));
 
   useEffect(() => { soundManager.playVictorySound(); }, []);
@@ -37,7 +38,7 @@ export default function GameOver() {
         <div className="p-6 md:p-12 text-center border-b border-violet-800/40 relative overflow-hidden">
           <div className={clsx("absolute inset-0 opacity-10", bgColor)} />
           <div className="relative z-10 flex flex-col items-center">
-            {iWon
+            {iWon || watching
               ? <Trophy size={64} className="text-amber-400 mb-6 drop-shadow-lg" />
               : <Skull size={64} className="text-violet-600 mb-6" />
             }
@@ -47,8 +48,8 @@ export default function GameOver() {
                 {modeWinnerLabel ?? (modeWinnerId === 'impostor' ? 'Impostor Wins!' : 'Crewmates Win!')}
               </h2>
             </div>
-            <p className={clsx("text-2xl font-bold tracking-widest uppercase font-playfair", iWon ? "text-amber-400" : "text-violet-600")}>
-              {iWon ? 'Victory' : 'Defeat'}
+            <p className={clsx("text-2xl font-bold tracking-widest uppercase font-playfair", iWon || watching ? "text-amber-400" : "text-violet-600")}>
+              {watching ? 'You were watching' : iWon ? 'Victory' : 'Defeat'}
             </p>
             {modeWinnerDescription && (
               <p className="text-violet-300/70 mt-4 max-w-md">{modeWinnerDescription}</p>

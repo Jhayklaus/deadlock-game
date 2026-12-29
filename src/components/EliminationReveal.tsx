@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
-import { useGameStore } from '../lib/store';
+import { isWatching, useGameStore } from '../lib/store';
+import { networkManager } from '../lib/network';
 import { RoleIcon, roleThemes } from './RoleCard';
 import { UserX, Skull } from 'lucide-react';
 import { Role } from '../lib/types';
@@ -19,7 +20,8 @@ export default function EliminationReveal() {
     eliminationResult: state.eliminationResult,
     players: state.players,
     allRoles: state.allRoles,
-    revealRole: state.settings.revealRoleOnElimination === true,
+    // A watching host already knows.
+    revealRole: state.settings.revealRoleOnElimination === true || isWatching(state),
   }));
 
   const [visible, setVisible] = useState(false);
@@ -44,7 +46,8 @@ export default function EliminationReveal() {
   const theme = classicRole ? roleThemes[classicRole] : null;
 
   // Whatever we can say they were — the classic role, or the mode's label.
-  const roleLabel = classicRole ? classicRole.replace(/_/g, ' ') : revealedRole;
+  const roleLabel = classicRole ? classicRole.replace(/_/g, ' ')
+    : revealedRole ?? (eliminatedId ? networkManager.observe()?.roleNames[eliminatedId] : null);
 
   const eliminated = Boolean(eliminatedId && player);
 

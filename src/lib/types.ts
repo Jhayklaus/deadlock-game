@@ -168,6 +168,15 @@ export interface Player {
   lastWill?: string;
 }
 
+/**
+ * Someone in the room who is not in the game. Only the host can be: they run it
+ * without being dealt in, and get to see all of it.
+ */
+export interface Spectator {
+  id: PlayerId;
+  name: string;
+}
+
 export type GamePhase =
   | 'lobby'
   | 'role_assignment'
@@ -204,6 +213,8 @@ export interface GameState {
    */
   joinWaiting: boolean;
   players: Record<PlayerId, Player>;
+  /** A host sitting this one out. Never also in `players`. */
+  spectator: Spectator | null;
   phase: GamePhase;
   error: string | null;
   // Local player's role (private)
@@ -463,6 +474,7 @@ export interface WelcomeMessage extends BaseMessage {
   payload: {
     hostId: PlayerId;
     players: Record<PlayerId, Player>;
+    spectator: Spectator | null;
     phase: GamePhase;
     settings: GameSettings;
     gameMode: GameModeId;
@@ -471,7 +483,7 @@ export interface WelcomeMessage extends BaseMessage {
 
 export interface PlayerUpdateMessage extends BaseMessage {
   type: 'PLAYER_UPDATE';
-  payload: { players: Record<PlayerId, Player> };
+  payload: { players: Record<PlayerId, Player>; spectator: Spectator | null };
 }
 
 export interface GameStartMessage extends BaseMessage {

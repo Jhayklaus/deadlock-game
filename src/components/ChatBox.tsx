@@ -92,7 +92,7 @@ export default function ChatBox({
     return !m.channel || m.channel === 'global';
   }));
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // What the player is part-way through tagging, if anything.
   const [caret, setCaret] = useState(0);
@@ -118,9 +118,14 @@ export default function ChatBox({
     });
   };
 
+  // `messages` is a new array on every render, so go by what is in it. Otherwise
+  // nobody could scroll back: the next redraw would take them down again.
+  const newest = messages[messages.length - 1]?.id;
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    // Only the list itself. scrollIntoView would drag the whole page along.
+    const list = listRef.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+  }, [newest, channel]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,7 +185,7 @@ export default function ChatBox({
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3 bg-base/30">
+      <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3 bg-base/30">
         {messages.length === 0 && (
           <p className="m-auto text-xs text-ink-muted/70">Nothing said yet.</p>
         )}
@@ -266,8 +271,6 @@ export default function ChatBox({
             {typing.length === 1 ? `${typing[0]} is typing…` : `${typing.length} people are typing…`}
           </div>
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
       {readOnly ? (

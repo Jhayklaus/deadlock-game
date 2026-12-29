@@ -71,6 +71,19 @@ export interface StationBodyState {
   at: number;
 }
 
+export type StationEventKind =
+  | 'round' | 'kill' | 'saved' | 'vent' | 'ability' | 'task' | 'sabotage' | 'fix' | 'meeting' | 'vote';
+
+/** One line of the station's logbook. */
+export interface StationEvent {
+  n: number;
+  at: number;
+  kind: StationEventKind;
+  /** Whose doing it was. */
+  who: string | null;
+  text: string;
+}
+
 export interface StationState {
   mapId: string;
   roles: Record<string, StationRoleId>;
@@ -108,6 +121,8 @@ export interface StationState {
   sabotage: { kind: SabotageKind; roomId: string | null; endsAt: number } | null;
   /** Killed this round and not yet known to the living. */
   unreported: string[];
+  /** What really happened. Kept only for a host who is not playing, and never sent to a player. */
+  log: StationEvent[];
   rounds: number;
   /** The host's time at its last tick. Every other time here is on this clock. */
   clock: number;
@@ -165,6 +180,7 @@ export function createStationState(
     emergenciesUsed: [],
     sabotage: null,
     unreported: [],
+    log: [],
     rounds: 0,
     clock: 0,
   };

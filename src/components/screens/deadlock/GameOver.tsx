@@ -1,17 +1,18 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../../../lib/store';
+import { isWatching, useGameStore } from '../../../lib/store';
 import { stationScore } from '../../../lib/station/score';
 import { networkManager } from '../../../lib/network';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { Trophy, Skull, RotateCcw, Crosshair, Wrench, Sparkles } from 'lucide-react';
+import { Trophy, Skull, RotateCcw, Crosshair, Wrench, Sparkles, Eye } from 'lucide-react';
 import { didIWin, roleWon, winVerb } from '../../../lib/winner';
 import { stationRole } from '../../../data/stationRoles';
 import CrewPortrait from './CrewPortrait';
 import { useSuits } from './useSuits';
+import EventLog from './EventLog';
 
 export default function GameOver() {
-  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, allModeRoles, myId, isHost } =
+  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, allModeRoles, myId, isHost, watching } =
     useGameStore(state => ({
       modeWinnerId: state.modeWinnerId,
       modeWinnerLabel: state.modeWinnerLabel,
@@ -20,29 +21,32 @@ export default function GameOver() {
       allModeRoles: state.allModeRoles,
       myId: state.myId,
       isHost: state.myId === state.hostId,
+      watching: isWatching(state),
     }));
 
   const colors = useSuits();
+  const log = networkManager.observe()?.station.state?.log ?? [];
   const headline = modeWinnerId === 'impostor' ? 'text-danger' : modeWinnerId === 'crew' ? 'text-success' : 'text-fuchsia-300';
   const iWon = didIWin(modeWinnerId, allModeRoles, myId);
   const known = !!modeWinnerId && !!allModeRoles;
   useEffect(() => {
-    if (known) stationScore.sting(modeWinnerId === 'station_jester' ? 'jester' : iWon ? 'win' : 'lose');
+    if (known) stationScore.sting(modeWinnerId === 'station_jester' ? 'jester' : iWon || watching ? 'win' : 'lose');
   }, [known]);
 
   return (
     <div className="w-full max-w-lg mx-auto animate-in fade-in zoom-in-95 duration-500">
       <Card variant="glass" className="text-center py-10">
         <div className={`w-16 h-16 mx-auto mb-5 rounded-2xl grid place-items-center border ${
-          iWon ? 'bg-success/10 border-success/40 text-success' : 'bg-danger/10 border-danger/40 text-danger'
+          watching ? 'bg-accent/10 border-accent/40 text-accent'
+            : iWon ? 'bg-success/10 border-success/40 text-success' : 'bg-danger/10 border-danger/40 text-danger'
         }`}>
-          {iWon ? <Trophy size={28} /> : <Skull size={28} />}
+          {watching ? <Eye size={28} /> : iWon ? <Trophy size={28} /> : <Skull size={28} />}
         </div>
 
         <p className={`text-[10px] uppercase tracking-[0.3em] mb-1 font-bold ${
           iWon ? 'text-success' : 'text-ink-muted'
         }`}>
-          {iWon ? 'You win' : 'You lose'}
+          {watching ? 'You were watching' : iWon ? 'You win' : 'You lose'}
         </p>
         <h1 className={`font-display text-4xl mb-3 ${headline}`}>
           {modeWinnerLabel ?? 'Nobody'} {winVerb(modeWinnerLabel)}
@@ -79,6 +83,13 @@ export default function GameOver() {
             })}
           </ul>
         </div>
+
+        {watching && log.length > 0 && (
+          <details className="mx-auto mb-7 max-w-md rounded-xl border border-edge/60 bg-base/40 text-left">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">How it happened</summary>
+            <EventLog log={log} className="max-h-80 overflow-y-auto border-t border-edge/60 py-2" />
+          </details>
+        )}
 
         {isHost && (
           <Button onClick={() => networkManager.playAgain()} variant="accent" size="lg">

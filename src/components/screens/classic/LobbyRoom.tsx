@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import GameSettingsUI from '../../GameSettingsUI';
 import ModeSelector from '../../ModeSelector/ModeSelector';
 import { VoiceRoomBar } from '../../VoiceRoom';
+import HostSeat from '../../watching/HostSeat';
 import { Users, Play, Bot, Crown, ShieldAlert, X, Settings } from 'lucide-react';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
@@ -64,6 +65,7 @@ export default function LobbyRoom() {
               </Badge>
             </div>
 
+            <HostSeat className="mb-4" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 stagger">
               {roster.map(player => (
                 <div
@@ -114,6 +116,7 @@ export default function LobbyRoom() {
                 </div>
               ))}
             </div>
+
           </Card>
 
           {/* Settings sit inline on the widest screens, behind a button below. */}

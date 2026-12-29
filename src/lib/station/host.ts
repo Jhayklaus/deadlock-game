@@ -19,7 +19,7 @@ import type { StationGeometry } from './geometry';
 import { canSee, canStand, canWalkStraight, getGeometry, placeAt, shutDoors } from './geometry';
 import { walkDistance } from './nav';
 import { StationBots } from './bots';
-import type { Pose, StationState } from './state';
+import type { Pose, StationEventKind, StationState } from './state';
 import {
   BODY_RANGE, BUTTON_COOLDOWN_SECONDS, BUTTON_RANGE, createStationState, CREW_SIGHT, DARK_SIGHT,
   ENGINEER_VENT_COOLDOWN_SECONDS, ENGINEER_VENT_SECONDS, faceOf, GHOST_SPEED, IMPOSTOR_SIGHT,
@@ -38,6 +38,10 @@ export interface StationPort {
   toAll(message: NetworkMessage): void;
   /** To one player. Bots are ignored. */
   toOne(playerId: string, message: NetworkMessage): void;
+  /** To the host, if they are sitting this one out. Goes no further than this browser. */
+  toWatcher(message: NetworkMessage): void;
+  /** Whether the host is sitting this one out. */
+  watched(): boolean;
   /** Marks a player dead and tells them why, and who did it if anyone did. */
   killed(targetId: string, killerId: string | null, reason?: string): void;
   meeting(callerId: string, bodyId: string | null, placeName: string): void;
@@ -48,6 +52,9 @@ export interface StationPort {
   announce(text: string): void;
   remember(botId: string, text: string): void;
 }
+
+/** Enough to scroll back through a long game without weighing down the host's saved state. */
+const LOG_KEPT = 160;
 
 /**
  * How long someone may be gone before their work stops counting. A little more
@@ -146,6 +153,7 @@ export class StationHost {
       if (this.roleOf(id).id === 'station_sheriff') s.killReadyAt[id] = now + 20_000;
     }
     s.buttonReadyAt = now + BUTTON_COOLDOWN_SECONDS * 1000;
+    this.record('round', null, `Round ${s.rounds} begins`);
 
     this.bots.beginRound();
     this.publish();
@@ -381,8 +389,45 @@ export class StationHost {
     for (const p of Object.values(this.port.players())) if (!p.isBot) this.tell(p.id);
   }
 
+  /** Writes down what really happened, if anybody is there to read it. */
+  private record(kind: StationEventKind, who: string | null, text: string) {
+    if (!this.port.watched()) return;
+    const { log } = this.state!;
+    log.push({ n: (log[log.length - 1]?.n ?? 0) + 1, at: Date.now(), kind, who, text });
+    if (log.length > LOG_KEPT) log.shift();
+  }
+
+  /** How a vote ended, for the log. */
+  voted(id: string | null) {
+    if (this.state) this.record('vote', id, id ? `${this.nameOf(id)} was ejected` : 'Nobody was ejected');
+  }
+
+  /** What somebody is up to right now. */
+  doing(id: string): string {
+    const s = this.state;
+    const p = s?.pose[id];
+    if (!s || !p) return '';
+    if (!this.isAlive(id)) {
+      const left = (s.tasks[id] ?? []).length - (s.done[id] ?? []).length;
+      return this.works(id) && left > 0 ? 'Dead, still working' : 'Dead';
+    }
+    if (s.vent[id]) return 'Inside a vent';
+    if (p.a === 3) return 'Playing dead';
+    const plan = this.bots.doing(id);
+    if (plan) return plan;
+    if (p.a === 2) {
+      const consoles = [...this.map.consoles, ...Object.values(this.map.repairs)];
+      const at = consoles.find(c => Math.hypot(c.x - p.x, c.y - p.y) < USE_RANGE);
+      return at ? `At a console: ${at.name}` : 'At a console';
+    }
+    return p.a === 1 ? 'Walking' : 'Standing still';
+  }
+
   /** Shows something happening to whoever could see it, or to just the people named. */
   private effect(kind: StationEffect, x: number, y: number, only?: ReadonlyArray<string>) {
+    this.port.toWatcher({
+      type: 'DL_FX', senderId: this.port.me(), payload: { kind, x: Math.round(x), y: Math.round(y) },
+    });
     for (const p of Object.values(this.port.players())) {
       if (p.isBot || (only ? !only.includes(p.id) : p.isAlive && !this.sees(p.id, x, y))) continue;
       this.port.toOne(p.id, {
@@ -429,6 +474,8 @@ export class StationHost {
 
     const players = this.port.players();
     const living: Array<[string, number, number, number, number]> = [];
+    /** The same without the lies: nobody in disguise, nobody hidden. */
+    const truth: Array<[string, number, number, number, number]> = [];
     const dead: Array<[string, number, number, number, number]> = [];
     for (const [id, p] of Object.entries(s.pose)) {
       const player = players[id];
@@ -437,12 +484,15 @@ export class StationHost {
       const row: [string, number, number, number, number] = [shown, Math.round(p.x), Math.round(p.y), p.f, p.a];
       if (!player.isAlive) {
         if (!player.isBot) dead.push(row);
-      } else if (!s.vent[id]) {
-        // Someone in a vent is simply missing, not flagged as hidden.
-        living.push(row);
+        continue;
       }
+      truth.push([id, row[1], row[2], row[3], row[4]]);
+      // Someone in a vent is simply missing, not flagged as hidden.
+      if (!s.vent[id]) living.push(row);
     }
     this.port.toAll({ type: 'DL_TICK', senderId: this.port.me(), payload: { t: now, p: living } });
+    this.port.toWatcher({ type: 'DL_TICK', senderId: this.port.me(), payload: { t: now, p: truth } });
+    this.port.toWatcher({ type: 'DL_GHOSTS', senderId: this.port.me(), payload: { t: now, p: dead } });
 
     if (dead.length > 0 && this.tickNo % 2 === 0) {
       for (const [id] of dead) {
@@ -535,6 +585,7 @@ export class StationHost {
     s.sabotage = null;
     if (kind === 'reactor') {
       this.port.announce('The reactor went critical. Nobody made it in time.');
+      this.record('sabotage', null, 'The reactor went critical');
       this.publish();
       return this.port.settle({ ...this.taskCounts(), reactorBlown: true });
     }
@@ -671,6 +722,7 @@ export class StationHost {
       delete s.shields[medic];
       s.killReadyAt[id] = now + SHIELD_BREAK_SECONDS * 1000;
       this.effect('shield', x, y, [id, medic]);
+      this.record('saved', id, `${this.nameOf(id)} went for ${this.nameOf(targetId)}, but ${this.nameOf(medic)}'s shield held`);
       this.whisper(id, `${this.nameOf(faceOf(shownId))} was shielded by a Medic.`);
       this.whisper(medic, `Your shield just stopped an attack on ${this.nameOf(targetId)}.`);
       this.bots.sawAttack(medic, targetId);
@@ -690,6 +742,9 @@ export class StationHost {
     s.unreported.push(victim);
     delete s.abilityUntil[victim];
     delete s.disguises[victim];
+    this.record('kill', id, misfire
+      ? `${this.nameOf(id)} shot ${this.nameOf(targetId)}, who was crew, and died for it`
+      : `${this.nameOf(id)} ${gun ? 'shot' : 'killed'} ${this.nameOf(victim)} in ${placeAt(this.map, x, y).name}`);
     if (misfire) {
       this.port.killed(id, null, `You shot ${this.nameOf(faceOf(shownId))}, who was crew. It cost you your own life.`);
     } else {
@@ -724,6 +779,7 @@ export class StationHost {
       s.vent[id] = vent.id;
       if (visitor) s.ventUntil[id] = now + ENGINEER_VENT_SECONDS * 1000;
       this.place(id, vent.x, vent.y);
+      this.record('vent', id, `${this.nameOf(id)} got into a vent in ${this.placeOf(id)}`);
       this.movedAt[id] = now;
       this.tell(id);
       return true;
@@ -753,6 +809,7 @@ export class StationHost {
     }
     const p = s.pose[id];
     this.place(id, p.x, p.y);
+    this.record('vent', id, `${this.nameOf(id)} climbed out of a vent in ${this.placeOf(id)}`);
     this.bots.sawVent(id, p.x, p.y);
     this.effect('vent', p.x, p.y);
     this.tell(id);
@@ -787,12 +844,14 @@ export class StationHost {
     switch (what) {
       case 'scan':
         this.nextPing[id] = 0;
+        this.record('ability', id, `${this.nameOf(id)} started scanning`);
         return true;
 
       case 'override': {
         if (!s.sabotage) return false;
         const { kind } = s.sabotage;
         s.sabotage = null;
+        this.record('fix', id, `${this.nameOf(id)} fixed the ${kind} remotely`);
         // Says it was done, not by whom. That is the Engineer's to tell.
         this.port.announce(
           kind === 'reactor' ? 'The Engineer stabilised the reactor remotely.'
@@ -812,10 +871,12 @@ export class StationHost {
         const name = this.nameOf(face ?? target);
         if (what === 'shield') {
           s.shields[id] = target;
+          this.record('ability', id, `${this.nameOf(id)} shielded ${this.nameOf(target)}`);
           this.effect('shield', p.x, p.y, [id]);
           this.whisper(id, `${name} is shielded until the next meeting.`);
         } else {
           s.tags[id] = { id: target, as: face ?? target };
+          this.record('ability', id, `${this.nameOf(id)} tagged ${this.nameOf(target)}`);
           this.nextTrack[id] = 0;
           this.whisper(id, `You tagged ${name}. Follow the arrow.`);
         }
@@ -829,6 +890,8 @@ export class StationHost {
         if (!canSee(this.geo, me.x, me.y, body.x, body.y, this.shut())) return false;
         this.bots.sawBodyGo(id, body.playerId, body.x, body.y);
         s.bodies = s.bodies.filter(b => b !== body);
+        this.record('ability', id,
+          `${this.nameOf(id)} ${what === 'eat' ? 'ate' : 'got rid of'} ${this.nameOf(body.playerId)}'s body`);
         this.effect('gone', body.x, body.y);
         this.publish();
         if (what === 'clean') {
@@ -845,6 +908,7 @@ export class StationHost {
         const player = target ? this.port.players()[target] : null;
         if (!player || target === id || (!player.isAlive && !s.unreported.includes(player.id))) return false;
         s.disguises[id] = player.id;
+        this.record('ability', id, `${this.nameOf(id)} turned into ${player.name}`);
         this.bots.sawMorph(id, player.id, me.x, me.y);
         if (!s.vent[id]) this.effect('morph', me.x, me.y);
         return true;
@@ -861,6 +925,7 @@ export class StationHost {
     const p = s.pose[id];
     const was = s.disguises[id];
     delete s.disguises[id];
+    this.record('ability', id, `${this.nameOf(id)} turned back`);
     this.bots.sawMorph(id, was, p.x, p.y);
     if (!s.vent[id]) this.effect('morph', p.x, p.y);
     for (const other of s.impostorIds) this.tell(other);
@@ -880,6 +945,9 @@ export class StationHost {
   private finishTask(id: string, consoleId: string): boolean {
     const s = this.state!;
     s.done[id] = [...(s.done[id] ?? []), consoleId];
+    const c = getConsole(consoleId, this.map);
+    this.record('task', id,
+      `${this.nameOf(id)}${this.isAlive(id) ? '' : "'s ghost"} finished a task: ${c?.name ?? 'something'}`);
     this.publish();
     this.tell(id);
     return this.port.settle(this.taskCounts());
@@ -903,6 +971,10 @@ export class StationHost {
     const wait = (this.port.settings().deadlockSabotageCooldown ?? SABOTAGE_COOLDOWN_SECONDS) * 1000;
     // Shared, or two impostors could keep the station broken without a gap.
     for (const other of s.impostorIds) s.sabotageReadyAt[other] = now + wait;
+    this.record('sabotage', id, `${this.nameOf(id)} ${
+      kind === 'lights' ? 'cut the lights'
+        : kind === 'doors' ? `sealed ${getStationRoom(sealed, this.map)?.name ?? 'a room'}`
+        : 'set off a meltdown'}`);
     s.sabotage = { kind: kind as SabotageKind, roomId: sealed, endsAt: now + SABOTAGE_DURATIONS[kind as SabotageKind] * 1000 };
 
     this.port.announce(
@@ -924,6 +996,7 @@ export class StationHost {
     const kind = s.sabotage.kind;
     s.sabotage = null;
     this.port.announce(kind === 'reactor' ? `${name} stabilised the reactor.` : `${name} got the lights back on.`);
+    this.record('fix', id, `${this.nameOf(id)} ${kind === 'reactor' ? 'stabilised the reactor' : 'got the lights back on'}`);
     this.publish();
     return true;
   }
@@ -949,6 +1022,9 @@ export class StationHost {
     }
 
     const found = s.bodies.find(b => b.playerId === bodyId);
+    this.record('meeting', id, bodyId
+      ? `${this.nameOf(id)} reported ${this.nameOf(bodyId)}'s body in ${placeName}`
+      : `${this.nameOf(id)} pressed the emergency button`);
     this.stop();
     this.bots.beforeMeeting(id, bodyId, placeName);
     s.bodies = [];

@@ -36,13 +36,13 @@ export function useOnce(onDone: () => void): () => void {
 }
 
 export function Hint({ children }: { children: React.ReactNode }) {
-  return <p className="text-center text-xs leading-relaxed text-ink-muted">{children}</p>;
+  return <p className="text-center font-medium leading-snug text-ink-muted">{children}</p>;
 }
 
 /** The recessed screen most puzzles are drawn on. */
 export function Screen({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={clsx('w-full overflow-hidden rounded-xl border border-edge/70 bg-base/80 shadow-inner', className)}>
+    <div className={clsx('w-full overflow-hidden rounded-2xl bg-pit/75 inset-tray', className)}>
       {children}
     </div>
   );
@@ -50,7 +50,7 @@ export function Screen({ children, className }: { children: React.ReactNode; cla
 
 export function Bar({ value, tone = 'accent' }: { value: number; tone?: 'accent' | 'danger' }) {
   return (
-    <div className="h-3 w-full overflow-hidden rounded-full border border-edge/60 bg-base/80">
+    <div className="h-4 w-full overflow-hidden rounded-full bg-pit/75">
       <div
         className={clsx('h-full rounded-full', tone === 'danger' ? 'bg-danger' : 'bg-accent')}
         style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }}
@@ -65,8 +65,7 @@ export function BigButton({ children, className, ...rest }: React.ButtonHTMLAttr
       type="button"
       {...rest}
       className={clsx(
-        'min-h-[48px] w-full select-none rounded-xl border border-accent/50 bg-accent/15 px-4 text-sm font-semibold',
-        'text-accent transition-colors hover:bg-accent/25 active:bg-accent/35 disabled:opacity-40',
+        'key min-h-[50px] w-full select-none rounded-2xl px-4 font-extrabold text-print disabled:opacity-40',
         className
       )}
     >
@@ -101,8 +100,8 @@ export function HoldButton({ onHold, children, className, label }: {
       onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); set(false); } }}
       onBlur={() => set(false)}
       className={clsx(
-        'min-h-[52px] w-full touch-none select-none rounded-xl border text-sm font-semibold transition-colors',
-        held ? 'border-accent bg-accent text-base' : 'border-accent/50 bg-accent/15 text-accent hover:bg-accent/25',
+        'min-h-[60px] w-full touch-none select-none rounded-2xl font-extrabold text-print',
+        held ? 'translate-y-1 bg-accent-soft shadow-[0_1px_0_rgb(var(--pit))]' : 'key',
         className
       )}
     >
@@ -145,17 +144,17 @@ export function Riser({ value, onChange, target, ok, label }: {
         e.preventDefault();
         onChange(Math.max(0, Math.min(100, value + by)));
       }}
-      className="relative h-40 w-12 cursor-grab touch-none rounded-xl border border-edge/70 bg-base/80 active:cursor-grabbing"
+      className="relative h-40 w-14 cursor-grab touch-none rounded-2xl bg-pit/75 inset-tray active:cursor-grabbing"
     >
       {/* Where it should end up */}
       <span
-        className="absolute inset-x-1 h-6 rounded-md border border-dashed border-accent/60 bg-accent/10"
+        className="absolute inset-x-1 h-6 rounded-lg border-2 border-dashed border-accent/80 bg-accent/15"
         style={{ bottom: `calc(${target}% * 0.85)` }}
       />
       <span
         className={clsx(
-          'absolute inset-x-1.5 h-6 rounded-md border shadow-md',
-          ok ? 'border-success/80 bg-success' : 'border-ink/40 bg-ink-muted'
+          'absolute inset-x-1.5 h-6 rounded-lg shadow-[inset_0_2px_0_rgb(255_255_255/0.5),0_3px_0_rgb(var(--pit))]',
+          ok ? 'bg-success' : 'bg-paper'
         )}
         style={{ bottom: `calc(${value}% * 0.85)` }}
       />

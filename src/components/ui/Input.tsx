@@ -12,13 +12,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         ref={ref}
         aria-invalid={error || undefined}
         className={clsx(
-          'flex h-12 w-full rounded-xl border bg-base/60 px-4 py-2 text-sm text-ink',
-          'placeholder:text-ink-muted/70 transition-all duration-200 ease-out-expo',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+          // Somewhere to write, so it is the colour of paper.
+          'flex h-14 w-full rounded-2xl bg-paper px-5 text-lg font-bold text-print inset-tray',
+          'placeholder:font-medium placeholder:text-print/45',
           'disabled:cursor-not-allowed disabled:opacity-50',
-          error
-            ? 'border-danger/70 focus-visible:ring-danger/40 focus-visible:border-danger'
-            : 'border-edge/70 hover:border-edge focus-visible:border-accent',
+          error && 'ring-4 ring-danger',
           className
         )}
         {...props}

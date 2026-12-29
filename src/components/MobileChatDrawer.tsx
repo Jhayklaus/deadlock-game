@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronDown } from 'lucide-react';
 import { clsx } from 'clsx';
+import { useGameStore } from '../lib/store';
 import ChatBox from './ChatBox';
 import DeadChat from './DeadChat';
 
@@ -11,21 +12,24 @@ interface MobileChatDrawerProps {
 
 export default function MobileChatDrawer({ channel = 'global' }: MobileChatDrawerProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
 
-  useEffect(() => {
-    setIsMounted(true);
-    return () => setIsMounted(false);
-  }, []);
+  // What other people have said here, and how much of it was on screen.
+  const said = useGameStore(state => state.messages.filter(m =>
+    !m.isSystem && m.senderId !== state.myId && !m.recipientId && (m.channel ?? 'global') === channel
+  ).length);
+  const [seen, setSeen] = useState(said);
+  const unread = isOpen ? 0 : Math.max(0, said - seen);
+  const open = () => setIsOpen(true);
+  const close = () => { setSeen(said); setIsOpen(false); };
 
   // Close on Escape key
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') setIsOpen(was => { if (was) setSeen(said); return false; });
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, []);
+  }, [said]);
 
   // Prevent body scroll when open
   useEffect(() => {
@@ -39,35 +43,32 @@ export default function MobileChatDrawer({ channel = 'global' }: MobileChatDrawe
     };
   }, [isOpen]);
 
-  if (!isMounted) return null;
-
   const content = (
     <>
-      {/* Floating Action Button */}
+      {/* The one thing on screen that is always in reach */}
       <button
-        onClick={() => setIsOpen(true)}
+        onClick={open}
         className={clsx(
-          "fixed bottom-6 right-6 z-40 p-4 rounded-full shadow-xl transition-all duration-300 lg:hidden hover:scale-110 active:scale-95",
-          channel === 'mafia' ? "bg-red-600 text-white shadow-red-900/50" :
-            channel === 'dead' ? "bg-surface text-ink shadow-black/40" :
-              "bg-indigo-600 text-white shadow-indigo-900/50"
+          'fixed bottom-5 right-4 z-40 flex min-h-[56px] items-center gap-2.5 rounded-2xl px-5 text-lg font-extrabold lg:hidden',
+          channel === 'mafia' ? 'key key-danger text-white' : channel === 'dead' ? 'key [--key:201_182_255] text-print' : 'key text-print'
         )}
-        aria-label="Open chat"
+        aria-label={unread > 0 ? `Open chat, ${unread} new` : 'Open chat'}
       >
-        <div className='flex gap-2'>
-          <p>Discuss</p>
-          <MessageSquare size={24} />
-        </div>
-        {/* Unread indicator could go here */}
+        <MessageSquare size={22} strokeWidth={2.5} /> Chat
+        {unread > 0 && (
+          <span key={unread} className="absolute -right-2 -top-3 grid h-8 min-w-[2rem] animate-pop place-items-center rounded-full bg-paper px-2 font-display text-sm text-print">
+            {unread > 99 ? '99' : unread}
+          </span>
+        )}
       </button>
 
       {/* Drawer Overlay */}
       <div
         className={clsx(
-          "fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity duration-300 lg:hidden",
+          "fixed inset-0 bg-pit/75 z-50 transition-opacity duration-300 lg:hidden",
           isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         )}
-        onClick={() => setIsOpen(false)}
+        onClick={close}
       />
 
       {/* Drawer Content */}
@@ -77,50 +78,27 @@ export default function MobileChatDrawer({ channel = 'global' }: MobileChatDrawe
         aria-label={channel === 'mafia' ? 'Mafia chat' : channel === 'dead' ? 'Graveyard whispers' : 'Global chat'}
         aria-hidden={!isOpen}
         className={clsx(
-          "fixed bottom-0 left-0 right-0 z-50 h-[85vh] bg-elevated border-t border-edge/50 rounded-t-2xl shadow-2xl lg:hidden flex flex-col",
+          "fixed bottom-0 left-0 right-0 z-50 flex h-[85dvh] flex-col rounded-t-[32px] bg-elevated lg:hidden",
           "transition-[transform,visibility] duration-300 ease-out",
           isOpen ? "translate-y-0 visible" : "translate-y-full invisible delay-300"
         )}
       >
-        {/* Handle Bar */}
-        <div
-          role="button"
-          tabIndex={isOpen ? 0 : -1}
-          aria-label="Close chat"
-          className="w-full p-2 flex justify-center items-center cursor-pointer hover:bg-surface/50 rounded-t-2xl transition-colors"
-          onClick={() => setIsOpen(false)}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setIsOpen(false); }}
-        >
-          <div className="w-12 h-1.5 bg-surface rounded-full mb-1" />
-        </div>
-
-        {/* Header */}
-        <div className="px-4 pb-4 flex justify-between items-center border-b border-edge/50">
-          <h3 className={clsx("font-bold text-lg flex items-center gap-2",
-            channel === 'mafia' ? "text-red-500" :
-              channel === 'dead' ? "text-ink-muted" :
-                "text-indigo-400"
-          )}>
-            {channel === 'mafia' ? "Mafia Chat" :
-              channel === 'dead' ? "Graveyard Whispers" :
-                "Global Chat"}
-          </h3>
+        <div className="flex shrink-0 justify-end px-4 pt-3">
           <button
-            onClick={() => setIsOpen(false)}
+            onClick={close}
             aria-label="Close chat"
-            className="grid h-11 w-11 place-items-center rounded-full text-ink-muted
-              transition-colors hover:bg-surface hover:text-white"
+            className="grid h-11 w-11 place-items-center rounded-2xl text-ink key key-surface"
           >
-            <ChevronDown size={24} />
+            <ChevronDown size={24} strokeWidth={3} />
           </button>
         </div>
 
         {/* Chat Content */}
-        <div className="flex-1 overflow-hidden p-4 pt-0">
+        <div className={clsx("min-h-0 flex-1 overflow-hidden", channel === 'dead' ? "p-4 pt-3" : "-mt-12")}>
           {channel === 'dead' ? (
             <DeadChat className="h-full max-w-none" />
           ) : (
-            <ChatBox channel={channel} className="h-full border-0 bg-transparent shadow-none" />
+            <ChatBox channel={channel} className="h-full max-w-none !rounded-none !bg-transparent !shadow-none" />
           )}
         </div>
       </div>

@@ -21,7 +21,7 @@ const TABLE_PHASES: ReadonlyArray<GamePhase> = [
 function LoadingFallback() {
   return (
     <div className="flex items-center justify-center min-h-[300px]">
-      <div className="animate-spin h-8 w-8 border-4 border-edge border-t-white rounded-full" />
+      <img src="/art/badge.webp" alt="Loading" className="h-20 w-20 animate-bob rounded-3xl" />
     </div>
   );
 }
@@ -41,6 +41,15 @@ function App() {
   useSoundtrack();
 
   useEffect(() => {
+    // Refreshed while still knocking: we were never let in, so there is nothing
+    // to go back to but the door, with the code already in hand.
+    if (uiScreen === 'in_lobby' && !hostId) {
+      const store = useGameStore.getState();
+      store.resetForNewRoom();
+      store.setPendingJoinCode(roomCode);
+      store.setUiScreen('pre_join');
+    }
+
     const savedId = myId || undefined;
     networkManager.initialize(savedId, (id) => {
       console.log('Network initialized with ID:', id);

@@ -1,13 +1,20 @@
 import { useEffect } from 'react';
 import { clsx } from 'clsx';
+import { Check, Minus, ThumbsDown, ThumbsUp } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
 import { soundManager } from '../lib/sound';
-import ChatBox from './ChatBox';
-import MobileChatDrawer from './MobileChatDrawer';
-import { Card } from './ui/Card';
-import { Gavel, ThumbsUp, ThumbsDown, MinusCircle, Megaphone, Scale } from 'lucide-react';
 import type { Verdict } from '../lib/types';
+import { BustArt, Prop } from './art';
+import { Card } from './ui/Card';
+import { Table } from './game/Table';
+
+const VERDICTS: ReadonlyArray<{ value: Verdict; label: string; icon: LucideIcon; look: string }> = [
+  { value: 'guilty', label: 'Guilty', icon: ThumbsDown, look: 'key-danger text-white' },
+  { value: 'abstain', label: 'Abstain', icon: Minus, look: 'key-surface text-ink' },
+  { value: 'innocent', label: 'Innocent', icon: ThumbsUp, look: '[--key:94_214_132] text-print' },
+];
 
 /**
  * The trial: the accused speaks, then the jury decides.
@@ -16,9 +23,7 @@ import type { Verdict } from '../lib/types';
  * layout and only differ in what the lower half offers.
  */
 export default function TrialPhase() {
-  const {
-    phase, players, myId, accusedId, verdictCounts, myVerdict,
-  } = useGameStore(state => ({
+  const { phase, players, myId, accusedId, verdictCounts, myVerdict } = useGameStore(state => ({
     phase: state.phase,
     players: state.players,
     myId: state.myId,
@@ -27,161 +32,83 @@ export default function TrialPhase() {
     myVerdict: state.myVerdict,
   }));
 
-  useEffect(() => {
-    soundManager.playPhaseChange();
-  }, [phase]);
+  useEffect(() => { soundManager.playPhaseChange(); }, [phase]);
 
   const accused = accusedId ? players[accusedId] : null;
+  if (!accused) return null;
+
   const isAccused = myId === accusedId;
   const isAlive = !!players[myId]?.isAlive;
   const isDefense = phase === 'trial_defense';
-
-  if (!accused) return null;
-
-  const castVerdict = (verdict: Verdict) => {
-    if (isAccused || !isAlive) return;
-    networkManager.sendVerdict(verdict);
-  };
-
-  const options: Array<{ value: Verdict; label: string; icon: typeof ThumbsUp; classes: string }> = [
-    {
-      value: 'guilty',
-      label: 'Guilty',
-      icon: ThumbsDown,
-      classes: 'border-danger/50 text-danger hover:bg-danger/10 data-[on=true]:bg-danger data-[on=true]:text-white',
-    },
-    {
-      value: 'abstain',
-      label: 'Abstain',
-      icon: MinusCircle,
-      classes: 'border-edge text-ink-muted hover:bg-surface data-[on=true]:bg-surface data-[on=true]:text-ink',
-    },
-    {
-      value: 'innocent',
-      label: 'Innocent',
-      icon: ThumbsUp,
-      classes: 'border-success/50 text-success hover:bg-success/10 data-[on=true]:bg-success data-[on=true]:text-white',
-    },
-  ];
+  const { guilty, innocent, cast, total } = verdictCounts;
 
   return (
-    <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div className="lg:col-span-7 space-y-6">
-        <Card variant="glass" className="relative overflow-hidden">
-          <div className="flex items-center gap-3 mb-6 pb-5 border-b border-edge/50">
-            <div className="p-2.5 rounded-xl bg-accent/10 text-accent">
-              {isDefense ? <Megaphone size={20} /> : <Gavel size={20} />}
-            </div>
-            <div>
-              <h2 className="text-xl font-heading font-semibold text-ink">
-                {isDefense ? 'The Defense' : 'The Verdict'}
-              </h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                {isDefense
-                  ? 'The accused has the floor'
-                  : 'The jury decides their fate'}
+    <Table chat={isAlive ? 'global' : 'dead'}>
+      <Card variant="glass" padding="lg" className="overflow-hidden">
+        {/* In the dock */}
+        <div className="relative mx-auto h-48 w-64 sm:h-72 sm:w-80">
+          <span className="absolute left-1/2 top-2 h-36 w-36 -translate-x-1/2 rounded-full bg-paper/15 sm:h-52 sm:w-52" />
+          <BustArt player={accused} className="absolute left-1/2 top-0 h-36 w-36 -translate-x-1/2 sm:h-52 sm:w-52" />
+          <Prop id="stand" className="absolute -bottom-4 left-1/2 h-48 w-48 max-w-none -translate-x-1/2 sm:h-72 sm:w-72" />
+        </div>
+        <h2 className="mt-5 text-center font-display text-display-sm text-ink poster sm:text-display">
+          {isAccused ? 'You are on trial' : `${accused.name} is on trial`}
+        </h2>
+
+        {isDefense ? (
+          <p className="mx-auto mt-4 max-w-md text-center text-lg leading-snug text-ink-muted">
+            {isAccused
+              ? 'Say something. Claim a role, name a suspect, explain yourself. The jury votes next.'
+              : `Hear them out. You vote on it once they are done.`}
+          </p>
+        ) : (
+          <>
+            {isAccused || !isAlive ? (
+              <p className="mt-6 text-center text-lg font-bold text-ink">
+                {isAccused ? 'You do not get a vote on this one.' : 'The dead have no vote.'}
               </p>
-            </div>
-          </div>
-
-          {/* Who is on trial */}
-          <div className="flex flex-col items-center text-center py-6 mb-6 rounded-xl border border-accent/25 bg-accent/[0.06]">
-            <div className="w-16 h-16 rounded-2xl bg-accent/15 border border-accent/30 grid place-items-center text-2xl font-bold text-accent mb-3">
-              {accused.name.charAt(0).toUpperCase()}
-            </div>
-            <p className="text-[10px] uppercase tracking-[0.25em] text-ink-muted mb-1">On trial</p>
-            <p className="text-2xl font-heading font-semibold text-ink">{accused.name}</p>
-          </div>
-
-          {isDefense ? (
-            <div className="text-center py-4">
-              {isAccused ? (
-                <>
-                  <p className="text-ink font-semibold mb-2">You are on trial.</p>
-                  <p className="text-ink-muted text-sm max-w-sm mx-auto leading-relaxed">
-                    Make your case in chat. Claim a role, name a suspect, explain
-                    yourself — whatever it takes. The jury votes next.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-ink font-semibold mb-2">Hear them out.</p>
-                  <p className="text-ink-muted text-sm max-w-sm mx-auto leading-relaxed">
-                    {accused.name} is defending themselves. You vote once they
-                    are done.
-                  </p>
-                </>
-              )}
-            </div>
-          ) : (
-            <div>
-              {/* Running tally */}
-              <div className="flex items-center justify-center gap-6 mb-6">
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-danger tabular">{verdictCounts.guilty}</p>
-                  <p className="text-[10px] uppercase tracking-[0.2em] text-ink-muted mt-1">Guilty</p>
+            ) : (
+              <>
+                <div className="mt-6 grid grid-cols-3 gap-3">
+                  {VERDICTS.map(({ value, label, icon: Icon, look }) => (
+                    <button
+                      key={value}
+                      onClick={() => networkManager.sendVerdict(value)}
+                      aria-pressed={myVerdict === value}
+                      className={clsx('key relative flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-3xl font-extrabold', look, myVerdict === value && 'ring-[5px] ring-paper')}
+                    >
+                      <Icon size={28} strokeWidth={2.5} />
+                      {label}
+                      {myVerdict === value && (
+                        <span className="absolute -right-2 -top-2 grid h-8 w-8 animate-pop place-items-center rounded-full bg-paper text-print"><Check size={18} strokeWidth={4} /></span>
+                      )}
+                    </button>
+                  ))}
                 </div>
-                <Scale size={20} className="text-ink-muted" />
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-success tabular">{verdictCounts.innocent}</p>
-                  <p className="text-[10px] uppercase tracking-[0.2em] text-ink-muted mt-1">Innocent</p>
-                </div>
-              </div>
+                {myVerdict && <p className="mt-5 text-center text-ink-muted">You can change your mind until time runs out.</p>}
+              </>
+            )}
 
-              <p className="text-center text-xs text-ink-muted mb-5">
-                {verdictCounts.cast} of {verdictCounts.total} jurors have voted
-                {verdictCounts.guilty === verdictCounts.innocent && verdictCounts.cast > 0 && (
-                  <span className="block mt-1 text-warning">A tie acquits.</span>
-                )}
-              </p>
-
-              {isAccused ? (
-                <p className="text-center text-sm text-ink-muted italic py-4">
-                  You cannot vote on your own fate.
-                </p>
-              ) : !isAlive ? (
-                <p className="text-center text-sm text-ink-muted italic py-4">
-                  The dead have no vote.
-                </p>
-              ) : (
-                <div className="grid grid-cols-3 gap-3">
-                  {options.map(opt => {
-                    const Icon = opt.icon;
-                    return (
-                      <button
-                        key={opt.value}
-                        onClick={() => castVerdict(opt.value)}
-                        data-on={myVerdict === opt.value}
-                        className={clsx(
-                          'flex flex-col items-center gap-2 py-4 rounded-xl border',
-                          'transition-all duration-200 ease-out-expo active:scale-[0.97]',
-                          opt.classes
-                        )}
-                      >
-                        <Icon size={20} />
-                        <span className="text-xs font-semibold uppercase tracking-wider">
-                          {opt.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {myVerdict && !isAccused && isAlive && (
-                <p className="text-center text-xs text-ink-muted mt-4">
-                  You voted <span className="text-ink font-semibold">{myVerdict}</span>. You can change it until time runs out.
-                </p>
-              )}
+            {/* The scales */}
+            <div className="mx-auto mt-6 flex max-w-md items-stretch gap-2 text-center" aria-label={`${guilty} guilty, ${innocent} innocent`}>
+              <Side count={guilty} label="Guilty" winning={guilty > innocent} tone="text-danger" />
+              <Side count={innocent} label="Innocent" winning={innocent >= guilty && cast > 0} tone="text-success" />
             </div>
-          )}
-        </Card>
-      </div>
+            <p className="mt-3 text-center text-ink-muted">
+              {cast > 0 ? `${cast} of ${total} have voted.` : 'Nobody has voted yet.'}{guilty === innocent && cast > 0 && ' A tie lets them go.'}
+            </p>
+          </>
+        )}
+      </Card>
+    </Table>
+  );
+}
 
-      <div className="hidden lg:block lg:col-span-5 h-[600px] lg:h-auto min-h-[500px]">
-        <ChatBox channel="global" />
-      </div>
-      <MobileChatDrawer channel="global" />
+function Side({ count, label, winning, tone }: { count: number; label: string; winning: boolean; tone: string }) {
+  return (
+    <div className={clsx('flex-1 rounded-3xl px-4 py-3 transition-colors', winning ? 'bg-surface solid-shadow-sm' : 'bg-pit/30')}>
+      <p key={count} className={clsx('animate-pop font-display text-display-lg leading-none tabular', tone)}>{count}</p>
+      <p className="mt-1 font-bold text-ink">{label}</p>
     </div>
   );
 }

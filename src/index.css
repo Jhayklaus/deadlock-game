@@ -1,83 +1,129 @@
-@import url('https://fonts.googleapis.com/css2?family=Creepster&family=Nosifer&family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Playfair+Display:wght@700;900&family=Oswald:wght@400;600;700&family=Share+Tech+Mono&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Gabarito:wght@400..900&family=Rammetto+One&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Mode Themes ───────────────────────────────────────────────────────────
+/* ─── One brand, six rooms ──────────────────────────────────────────────────
+ *
+ * MAFIEUX is a box of toys with something to hide: solid colour, thick edges,
+ * and a cast of pawns. Every game is its own room, painted its own colour. The
+ * letters, the shapes and the faces stay the same.
  *
  * Every colour is stored as a bare "R G B" triplet rather than a hex string.
  * That is what lets Tailwind wrap them as `rgb(var(--x) / <alpha-value>)`, so
  * opacity modifiers work on themed tokens exactly like built-in ones —
  * `bg-surface/60`, `border-accent/30`, `text-ink-muted/80` all resolve.
  *
- * Switching `data-theme` on the root element therefore re-skins every
- * component that uses a themed token, with no per-mode class lookups.
+ * `base` is the room, `elevated` a tray set into it, `surface` a piece standing
+ * on it, and `pit` the dark underside of everything.
  * -------------------------------------------------------------------------- */
 
 :root,
-[data-theme='classic_mafia'] {
-  --bg-base: 2 6 23;
-  --bg-elevated: 15 23 42;
-  --bg-surface: 30 41 59;
-  --accent: 220 38 38;
-  --accent-soft: 248 113 113;
-  --edge: 51 65 85;
-  --ink: 241 245 249;
-  --ink-muted: 100 116 139;
+[data-theme='home'] {
+  --bg-base: 12 88 72;
+  --bg-elevated: 9 71 58;
+  --bg-surface: 19 111 91;
+  --accent: 255 197 46;
+  --accent-soft: 255 222 133;
+  --edge: 40 140 116;
+  --ink: 255 243 220;
+  --ink-muted: 184 220 203;
+  --pit: 4 38 31;
 
-  --font-display: 'Creepster', system-ui, cursive;
-  --display-tracking: 0.12em;
-  --glow: 220 38 38;
-  --shadow-solid: 0 0 0;
+  --danger: 255 128 116;
+  --success: 126 231 145;
+  --warning: 255 209 71;
+  --info: 138 214 255;
+}
+
+[data-theme='classic_mafia'] {
+  --bg-base: 110 17 42;
+  --bg-elevated: 88 11 32;
+  --bg-surface: 139 26 56;
+  --accent: 255 197 46;
+  --accent-soft: 255 222 133;
+  --edge: 172 50 82;
+  --ink: 255 243 220;
+  --ink-muted: 243 188 196;
+  --pit: 48 4 16;
+
+  /* Red on red says nothing, so here a warning is salmon. */
+  --danger: 255 156 143;
+}
+
+/* The same town after dark. */
+[data-theme='classic_night'] {
+  --bg-base: 42 28 92;
+  --bg-elevated: 31 20 72;
+  --bg-surface: 63 45 126;
+  --accent: 255 197 46;
+  --accent-soft: 255 222 133;
+  --edge: 96 74 170;
+  --ink: 255 243 220;
+  --ink-muted: 205 192 240;
+  --pit: 13 7 36;
+  --danger: 255 148 146;
 }
 
 [data-theme='word_impostor'] {
-  --bg-base: 13 13 31;
-  --bg-elevated: 18 18 46;
-  --bg-surface: 26 26 62;
-  --accent: 139 92 246;
-  --accent-soft: 167 139 250;
-  --edge: 59 45 107;
-  --ink: 237 233 254;
-  --ink-muted: 124 111 160;
-
-  --font-display: 'Playfair Display', Georgia, serif;
-  --display-tracking: 0.02em;
-  --glow: 139 92 246;
-  --shadow-solid: 0 0 0;
+  --bg-base: 65 36 166;
+  --bg-elevated: 51 26 138;
+  --bg-surface: 87 55 200;
+  --accent: 255 150 204;
+  --accent-soft: 255 194 225;
+  --edge: 120 90 230;
+  --ink: 255 246 232;
+  --ink-muted: 211 198 255;
+  --pit: 24 10 74;
+  --danger: 255 150 138;
 }
 
 [data-theme='undercover'] {
-  --bg-base: 12 12 12;
-  --bg-elevated: 22 22 22;
-  --bg-surface: 34 34 34;
-  --accent: 245 158 11;
-  --accent-soft: 251 191 36;
-  --edge: 61 53 32;
-  --ink: 254 243 199;
-  --ink-muted: 120 113 108;
-
-  --font-display: 'Oswald', sans-serif;
-  --display-tracking: 0.08em;
-  --glow: 245 158 11;
-  --shadow-solid: 0 0 0;
+  --bg-base: 128 66 12;
+  --bg-elevated: 104 51 6;
+  --bg-surface: 153 86 22;
+  --accent: 148 240 207;
+  --accent-soft: 196 250 230;
+  --edge: 190 119 46;
+  --ink: 255 245 224;
+  --ink-muted: 252 218 174;
+  --pit: 52 24 1;
+  --danger: 255 176 160;
 }
 
 [data-theme='frequency_spy'] {
-  --bg-base: 2 12 16;
-  --bg-elevated: 4 18 24;
-  --bg-surface: 7 28 36;
-  --accent: 34 211 238;
-  --accent-soft: 103 232 249;
-  --edge: 22 78 99;
-  --ink: 236 254 255;
-  --ink-muted: 78 122 136;
+  --bg-base: 24 57 148;
+  --bg-elevated: 17 43 119;
+  --bg-surface: 36 77 184;
+  --accent: 255 174 99;
+  --accent-soft: 255 209 164;
+  --edge: 68 112 222;
+  --ink: 245 248 255;
+  --ink-muted: 188 208 255;
+  --pit: 7 18 60;
+  --danger: 255 145 135;
+}
 
-  --font-display: 'Share Tech Mono', monospace;
-  --display-tracking: 0.14em;
-  --glow: 34 211 238;
-  --shadow-solid: 0 0 0;
+[data-theme='deadlock'] {
+  --bg-base: 8 24 28;
+  --bg-elevated: 11 34 39;
+  --bg-surface: 20 53 59;
+  --accent: 70 240 176;
+  --accent-soft: 160 250 215;
+  --edge: 42 90 96;
+  --ink: 234 255 248;
+  --ink-muted: 150 190 185;
+  --pit: 2 9 11;
+  --danger: 255 112 104;
+}
+
+:root,
+[data-theme] {
+  --font-display: 'Rammetto One', 'Gabarito', system-ui, sans-serif;
+  --display-tracking: 0;
+  --glow: var(--accent);
+  --shadow-solid: var(--pit);
 }
 
 @layer base {
@@ -87,16 +133,15 @@
     @apply text-ink font-sans antialiased overflow-x-hidden;
   }
 
-  /* Headings carry structure and weight. The per-mode display face is opted
-   * into with `.font-display` at hero moments only — applying a horror face
-   * to all 95 headings in the app wrecked legibility at small sizes. */
+  /* Headings are bold body type. The poster letters are opted into with
+   * `.font-display`, for names and big moments. */
   h1,
   h2,
   h3,
   h4,
   h5,
   h6 {
-    @apply font-heading font-semibold tracking-tight text-ink;
+    @apply font-heading font-bold;
   }
 
   /* Honour the reader's reduced-motion preference. */
@@ -140,31 +185,37 @@
     accent-color: rgb(var(--accent));
   }
 
+  /* A groove with a big brass-coloured knob in it. */
   input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 14px;
+    border-radius: 999px;
+    background: rgb(var(--pit) / 0.5);
     cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: rgb(var(--accent));
+    box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.45), 0 4px 0 rgb(var(--pit) / 0.7);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 10px;
+    background: rgb(var(--accent));
+    box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.45), 0 4px 0 rgb(var(--pit) / 0.7);
   }
 
   /* Themed focus ring, so keyboard users get a visible, on-brand outline. */
   :focus-visible {
-    outline: 2px solid rgb(var(--accent));
-    outline-offset: 2px;
+    outline: 3px solid rgb(var(--accent));
+    outline-offset: 3px;
   }
-}
-
-[data-theme='deadlock'] {
-  --bg-base: 4 10 8;
-  --bg-elevated: 7 18 14;
-  --bg-surface: 12 28 22;
-  --accent: 16 185 129;
-  --accent-soft: 52 211 153;
-  --edge: 20 70 56;
-  --ink: 236 253 245;
-  --ink-muted: 134 172 156;
-
-  --font-display: 'Share Tech Mono', monospace;
-  --display-tracking: 0.12em;
-  --glow: 16 185 129;
-  --shadow-solid: 0 0 0;
 }
 
 @keyframes staggerRise {
@@ -176,6 +227,18 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* A card on the table, turned over. The back is only there until it is. */
+@keyframes dealFlip {
+  0% { transform: translateY(60px) rotateY(180deg) rotateZ(-8deg) scale(0.86); }
+  45% { transform: translateY(-14px) rotateY(180deg) rotateZ(2deg) scale(1); }
+  100% { transform: none; }
+}
+
+@keyframes confettiFall {
+  0% { transform: translateY(-10vh) rotate(0) rotateX(0); }
+  100% { transform: translateY(112vh) rotate(540deg) rotateX(720deg); }
 }
 
 @keyframes shimmerSweep {
@@ -191,78 +254,31 @@
   /*
    * Physical weight.
    *
-   * The UI was all soft glows and glass, which reads as elegant but weightless
-   * — nothing looks like it would move if you pushed it. A solid offset shadow
-   * with no blur gives a card or a button an edge and a height, and depressing
-   * it on tap makes the press feel like it landed. Borrowed from the sticker
-   * look that table-game apps use; adapted to a dark theme, where the shadow
-   * is near-black rather than the ink colour it would be on white.
+   * Nothing here floats. A piece stands on the table with its dark underside
+   * showing, a tray is cut into it, and pressing something pushes it down.
    */
-  /*
-   * On a light page a plain black ledge gives the depth. Ours is near-black
-   * already, so black on black reads as nothing — the depth has to come from a
-   * lit edge instead. A thin band of the mode's accent under the element, then
-   * black below it, so the shape still has a bottom you could catch a nail on.
-   */
-  .solid-shadow {
-    box-shadow:
-      inset 0 1px 0 0 rgb(255 255 255 / 0.06),
-      0 3px 0 0 rgb(var(--accent) / 0.35),
-      0 6px 0 0 rgb(var(--shadow-solid) / 0.75);
-  }
-  .solid-shadow-sm {
-    box-shadow:
-      0 2px 0 0 rgb(var(--accent) / 0.28),
-      0 4px 0 0 rgb(var(--shadow-solid) / 0.6);
-  }
-  .solid-shadow-lg {
-    box-shadow:
-      0 4px 0 0 rgb(var(--accent) / 0.4),
-      0 9px 0 0 rgb(var(--shadow-solid) / 0.8);
-  }
+  .solid-shadow { box-shadow: 0 6px 0 0 rgb(var(--pit)); }
+  .solid-shadow-sm { box-shadow: 0 4px 0 0 rgb(var(--pit)); }
+  .solid-shadow-lg { box-shadow: 0 10px 0 0 rgb(var(--pit)); }
+  .inset-tray { box-shadow: inset 0 4px 0 0 rgb(var(--pit) / 0.45); }
 
-  /*
-   * Per-mode ledges for the picker, where all five cards are on screen at once
-   * and each wants its own colour rather than the page theme's.
-   */
-  .ledge-mafia,
-  .ledge-impostor,
-  .ledge-undercover,
-  .ledge-frequency,
-  .ledge-deadlock {
-    --ledge: 0 0 0;
+  /* A painted button: its own colour in shadow for the side, light on the lip. */
+  .key {
+    --key: var(--accent);
+    background-color: rgb(var(--key));
     box-shadow:
-      inset 0 1px 0 0 rgb(255 255 255 / 0.06),
-      0 5px 0 0 rgb(var(--ledge) / 0.6),
-      0 10px 0 0 rgb(0 0 0 / 0.8);
+      inset 0 2px 0 0 rgb(255 255 255 / 0.45),
+      0 5px 0 0 color-mix(in srgb, rgb(var(--key)) 52%, rgb(var(--pit))),
+      0 8px 0 0 rgb(var(--pit) / 0.55);
   }
-  .ledge-mafia      { --ledge: 220 38 38; }
-  .ledge-impostor   { --ledge: 139 92 246; }
-  .ledge-undercover { --ledge: 245 158 11; }
-  .ledge-frequency  { --ledge: 34 211 238; }
-  .ledge-deadlock   { --ledge: 16 185 129; }
-
-  /*
-   * A filled button is already bright, so a dark ledge alone has plenty of
-   * contrast — a lit one would disappear into the fill.
-   */
-  .solid-shadow-filled {
-    /* Fallback for browsers without color-mix. */
-    box-shadow: 0 4px 0 0 rgb(var(--shadow-solid) / 0.55);
-    /*
-     * A darker shade of the button's own colour, the way a physical key has a
-     * darker side wall. Plain black would be the move on a light page; here it
-     * sinks into the background and the button looks flat again.
-     */
-    box-shadow: 0 4px 0 0 color-mix(in srgb, rgb(var(--accent)) 42%, black);
-  }
-  .press.solid-shadow-filled:active:not(:disabled) {
-    box-shadow: 0 1px 0 0 color-mix(in srgb, rgb(var(--accent)) 42%, black);
-  }
-
-  /* The danger button carries its own colour, not the mode accent. */
-  .solid-shadow-danger {
-    box-shadow: 0 4px 0 0 color-mix(in srgb, rgb(var(--danger, 239 68 68)) 42%, black);
+  .key-danger { --key: 240 72 82; }
+  .key-paper { --key: 255 243 220; }
+  .key-surface { --key: var(--bg-surface); }
+  .key-surface { box-shadow: inset 0 2px 0 0 rgb(255 255 255 / 0.12), 0 5px 0 0 rgb(var(--pit)); }
+  .key:hover:not(:disabled) { filter: brightness(1.06); }
+  .key:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow: inset 0 2px 0 0 rgb(255 255 255 / 0.3), 0 1px 0 0 rgb(var(--pit));
   }
 
   /* Presses down onto its own shadow. */
@@ -271,7 +287,7 @@
   }
   .press:active:not(:disabled) {
     transform: translateY(3px);
-    box-shadow: 0 1px 0 0 rgb(var(--shadow-solid) / 0.6);
+    box-shadow: 0 1px 0 0 rgb(var(--pit));
   }
 
   /* A card sitting on a table rather than floating in space. */
@@ -289,22 +305,6 @@
   .font-display {
     font-family: var(--font-display);
     letter-spacing: var(--display-tracking);
-  }
-
-  .font-creepster {
-    font-family: 'Creepster', system-ui, cursive;
-  }
-  .font-nosifer {
-    font-family: 'Nosifer', system-ui, cursive;
-  }
-  .font-playfair {
-    font-family: 'Playfair Display', Georgia, serif;
-  }
-  .font-oswald {
-    font-family: 'Oswald', sans-serif;
-  }
-  .font-share-tech {
-    font-family: 'Share Tech Mono', monospace;
   }
 
   /* Digits that don't jitter as a countdown ticks. */
@@ -326,24 +326,112 @@
     text-shadow: 0 0 10px currentColor;
   }
 
-  /* Accent-coloured bloom, used for titles and active states. */
-  .glow-accent {
-    filter: drop-shadow(0 2px 12px rgb(var(--glow) / 0.45));
+  /* Letters cut from thick card, with the side showing. */
+  .poster {
+    text-shadow:
+      0 1px 0 rgb(var(--pit)), 0 2px 0 rgb(var(--pit)), 0 3px 0 rgb(var(--pit)),
+      0 4px 0 rgb(var(--pit));
   }
-  .glow-accent-sm {
-    filter: drop-shadow(0 1px 6px rgb(var(--glow) / 0.35));
+  .poster-lg {
+    text-shadow:
+      0 1px 0 rgb(var(--pit)), 0 2px 0 rgb(var(--pit)), 0 3px 0 rgb(var(--pit)),
+      0 4px 0 rgb(var(--pit)), 0 5px 0 rgb(var(--pit)), 0 6px 0 rgb(var(--pit)),
+      0 7px 0 rgb(var(--pit));
   }
 
-  /* Ambient page wash: two soft accent pools over the base colour. */
-  .bg-ambient {
+  .deal {
+    position: relative;
+    transform-style: preserve-3d;
+    animation: dealFlip 1.1s cubic-bezier(0.3, 0.9, 0.3, 1) backwards;
+  }
+  .deal-front, .deal-back {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .deal-back {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 32px;
+    border: 12px solid #fff3dc;
+    background: repeating-linear-gradient(45deg, rgb(var(--bg-surface)) 0 16px, rgb(var(--bg-elevated)) 16px 32px);
+    transform: rotateY(180deg);
+  }
+
+  .switch {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    width: 64px;
+    height: 36px;
+    border-radius: 12px;
+    background: rgb(var(--pit) / 0.55);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .switch::before {
+    content: '';
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #fff3dc;
+    transition: transform 0.15s;
+  }
+  .switch:checked { background: rgb(var(--accent)); }
+  .switch:checked::before { transform: translateX(28px); background: #241a2e; }
+
+  .confetti {
+    position: absolute;
+    top: 0;
+    border-radius: 2px;
+    animation: confettiFall 3s cubic-bezier(0.3, 0.2, 0.6, 1) both;
+  }
+
+  /* Printed rays behind a figure. */
+  .sunburst {
+    background: repeating-conic-gradient(from 0deg at 50% 78%, rgb(255 255 255 / 0.28) 0 9deg, transparent 9deg 18deg);
+  }
+
+  /* What is on the walls. One pattern to a room, drawn in the room's own paint. */
+  .wallpaper {
+    --line: rgb(var(--ink) / 0.05);
+    background-repeat: repeat;
+  }
+  [data-theme='classic_mafia'] .wallpaper {
+    background-image: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 34px);
+  }
+  [data-theme='classic_night'] .wallpaper {
+    --star: rgb(var(--ink) / 0.55);
     background-image:
-      radial-gradient(ellipse 80% 60% at 50% -10%, rgb(var(--accent) / 0.13), transparent 70%),
-      radial-gradient(ellipse 60% 50% at 10% 110%, rgb(var(--accent) / 0.07), transparent 70%);
+      radial-gradient(2px 2px at 40px 60px, var(--star), transparent),
+      radial-gradient(1.5px 1.5px at 230px 40px, var(--star), transparent),
+      radial-gradient(2px 2px at 150px 190px, var(--star), transparent),
+      radial-gradient(1.5px 1.5px at 330px 150px, var(--star), transparent);
+    background-size: 380px 260px;
   }
-
-  /* Hairline top highlight that reads as a lit edge on raised surfaces. */
-  .edge-light {
-    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+  [data-theme='word_impostor'] .wallpaper {
+    background-image: conic-gradient(var(--line) 25%, transparent 0 50%, var(--line) 0 75%, transparent 0);
+    background-size: 112px 112px;
+  }
+  [data-theme='undercover'] .wallpaper {
+    background-image: repeating-linear-gradient(-45deg, var(--line) 0 26px, transparent 26px 52px);
+  }
+  [data-theme='frequency_spy'] .wallpaper {
+    background-image: repeating-radial-gradient(circle at 50% 118%, transparent 0 46px, var(--line) 46px 52px);
+  }
+  [data-theme='deadlock'] .wallpaper {
+    --star: rgb(var(--ink) / 0.5);
+    background-image:
+      radial-gradient(1.5px 1.5px at 40px 60px, var(--star), transparent),
+      radial-gradient(1px 1px at 130px 20px, var(--star), transparent),
+      radial-gradient(2px 2px at 210px 160px, var(--star), transparent),
+      radial-gradient(1px 1px at 90px 190px, var(--star), transparent),
+      radial-gradient(1.5px 1.5px at 260px 90px, var(--star), transparent);
+    background-size: 300px 240px;
   }
 
   /* Children fade up in sequence. Depth is capped at 10. */

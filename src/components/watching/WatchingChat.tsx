@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { clsx } from 'clsx';
 import { useGameStore } from '../../lib/store';
 import ChatBox from '../ChatBox';
+import { segItem, segTray } from '../ui/segments';
 
 type Channel = 'global' | 'mafia' | 'dead';
 
@@ -17,7 +18,7 @@ export default function WatchingChat({ className }: { className?: string }) {
 
   return (
     <div className={clsx('flex min-h-0 select-text flex-col', className)}>
-      <div role="tablist" aria-label="Chat channels" className="mb-2 flex shrink-0 gap-1 rounded-xl border border-edge/60 bg-base/40 p-1">
+      <div role="tablist" aria-label="Chat channels" className={clsx(segTray, 'mb-3 shrink-0')}>
         {tabs.map(([id, label]) => (
           <button
             key={id}
@@ -25,10 +26,7 @@ export default function WatchingChat({ className }: { className?: string }) {
             role="tab"
             aria-selected={channel === id}
             onClick={() => setChannel(id)}
-            className={clsx(
-              'min-h-[36px] flex-1 rounded-lg px-3 text-xs font-semibold transition-colors',
-              channel === id ? 'bg-surface text-ink' : 'text-ink-muted hover:text-ink'
-            )}
+            className={segItem(channel === id, 'flex-1')}
           >
             {label}
           </button>

@@ -70,18 +70,18 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-6 sideways:p-2">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="absolute inset-0 bg-pit/60" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Station map"
-        className="relative flex max-h-full w-full max-w-4xl flex-col rounded-2xl border border-edge/70 bg-elevated/95 p-3 shadow-2xl edge-light sm:p-5
+        className="relative flex max-h-full w-full max-w-5xl animate-pop flex-col rounded-[28px] bg-surface p-4 solid-shadow-lg sm:p-6
           sideways:h-full sideways:max-w-none sideways:justify-between sideways:p-3"
       >
-        <div className="mb-2 flex items-center justify-between gap-3 sideways:mb-0 sideways:w-56 sideways:items-start">
+        <div className="mb-2 flex items-center justify-between gap-3 sideways:mb-0 sideways:w-52 sideways:items-start">
           <div>
-            <h2 className="font-display text-xl text-accent sideways:text-sm">{map.name}</h2>
-            <p className="text-xs text-ink-muted">
+            <h2 className="font-display text-display-sm text-ink sideways:text-lg">{map.name}</h2>
+            <p className="mt-0.5 leading-snug text-ink-muted sideways:text-sm">
               {impostor
                 ? 'Pick a room to seal its doors, or break something else.'
                 : role.side === 'neutral' ? 'Your cover jobs are marked in yellow. They do not count.'
@@ -90,16 +90,16 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
           </div>
           <button
             onClick={onClose}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl key key-paper text-print"
             aria-label="Close map"
           >
-            <X size={18} />
+            <X size={20} strokeWidth={3} />
           </button>
         </div>
 
-        <svg viewBox="60 40 3100 2220" className="min-h-0 w-full flex-1 sideways:absolute sideways:inset-y-2 sideways:right-3 sideways:h-[calc(100%-1rem)] sideways:w-[calc(100%-15.5rem)]" role="img" aria-label="Plan of the station">
+        <svg viewBox="60 40 3100 2220" className="min-h-0 w-full flex-1 rounded-3xl bg-pit/60 sideways:absolute sideways:inset-y-2 sideways:right-3 sideways:h-[calc(100%-1rem)] sideways:w-[calc(100%-15.5rem)]" role="img" aria-label="Plan of the station">
           {map.halls.map(h => (
-            <rect key={h.id} x={h.x} y={h.y} width={h.w} height={h.h} fill="#1d3330" />
+            <rect key={h.id} x={h.x} y={h.y} width={h.w} height={h.h} fill="#2b4f4c" />
           ))}
           {map.rooms.map(r => (
             <g
@@ -109,17 +109,18 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
               aria-label={impostor ? `Seal the doors to ${r.name}` : undefined}
               onClick={() => smash('doors', r.id)}
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') smash('doors', r.id); }}
-              className={clsx('outline-none', canBreak && 'cursor-pointer [&:hover>polygon]:fill-red-950 [&:focus-visible>polygon]:fill-red-950')}
+              className={clsx('outline-none', canBreak && 'cursor-pointer [&:hover>polygon]:fill-[#a3142c] [&:focus-visible>polygon]:fill-[#a3142c]')}
             >
               <polygon
                 points={r.poly.map(p => p.join(',')).join(' ')}
-                fill={`rgb(${r.light} / 0.16)`}
-                stroke={sealed === r.id ? '#f87171' : `rgb(${r.light} / 0.8)`}
-                strokeWidth={sealed === r.id ? 20 : 9}
+                fill={`rgb(${r.light} / 0.3)`}
+                stroke={sealed === r.id ? '#f87171' : `rgb(${r.light} / 0.95)`}
+                strokeWidth={sealed === r.id ? 20 : 13}
+                strokeLinejoin="round"
               />
               <text
                 x={labels.get(r.id)![0]} y={labels.get(r.id)![1]} textAnchor="middle"
-                fontWeight={700} fill="#ecfdf5" className="pointer-events-none select-none [font-size:88px] sm:[font-size:66px]"
+                fontWeight={800} fill="#fff3dc" fontFamily="Gabarito" className="pointer-events-none select-none [font-size:88px] sm:[font-size:66px]"
               >
                 {r.name}
               </text>
@@ -142,8 +143,8 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
             if (!c) return null;
             return (
               <g key={id} className="pointer-events-none">
-                <circle cx={c.x} cy={c.y} r={38} fill="#facc15" stroke="#1c1917" strokeWidth={9} />
-                <text x={c.x} y={c.y + 21} textAnchor="middle" fontSize={62} fontWeight={800} fill="#1c1917">!</text>
+                <circle cx={c.x} cy={c.y} r={38} fill="#ffc52e" stroke="#241a2e" strokeWidth={9} />
+                <text x={c.x} y={c.y + 21} textAnchor="middle" fontSize={62} fontWeight={800} fill="#241a2e">!</text>
               </g>
             );
           })}
@@ -172,12 +173,12 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
         </svg>
 
         {impostor && (
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 sideways:mt-0 sideways:w-52 sideways:flex-col sideways:items-stretch">
-            <SabotageButton icon={<Lightbulb size={17} />} label="Cut the lights" disabled={!canBreak} onClick={() => smash('lights')} />
-            <SabotageButton icon={<Radiation size={17} />} label="Melt the reactor" disabled={!canBreak} onClick={() => smash('reactor')} />
-            <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-              <DoorClosed size={15} />
-              {deadlock.sabotage ? 'Something is already broken' : wait > 0 ? `Ready in ${wait}s` : 'Click a room to seal it'}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 pb-1 sideways:mt-0 sideways:w-52 sideways:flex-col sideways:items-stretch">
+            <SabotageButton icon={<Lightbulb size={20} strokeWidth={2.5} />} label="Cut the lights" disabled={!canBreak} onClick={() => smash('lights')} />
+            <SabotageButton icon={<Radiation size={20} strokeWidth={2.5} />} label="Melt the reactor" disabled={!canBreak} onClick={() => smash('reactor')} />
+            <span className="flex items-center gap-2 font-bold text-ink-muted sideways:text-sm">
+              <DoorClosed size={20} strokeWidth={2.5} />
+              {deadlock.sabotage ? 'Something is already broken' : wait > 0 ? `Ready in ${wait}s` : 'Pick a room to seal it'}
             </span>
           </div>
         )}
@@ -194,8 +195,7 @@ function SabotageButton({ icon, label, disabled, onClick }: {
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex min-h-[44px] items-center gap-2 rounded-xl border border-danger/50 bg-danger/15 px-4 text-sm font-semibold text-red-200
-        transition-colors hover:bg-danger/30 disabled:cursor-not-allowed disabled:opacity-40"
+      className="flex min-h-[48px] items-center gap-2.5 rounded-2xl px-5 font-extrabold text-white key key-danger disabled:cursor-not-allowed disabled:opacity-40 disabled:saturate-50"
     >
       {icon} {label}
     </button>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
-import { Mic, Link2, ExternalLink, Check, X, Info } from 'lucide-react';
+import { clsx } from 'clsx';
+import { Mic, ExternalLink, Check, X } from 'lucide-react';
+import { Button } from './ui/Button';
 import { normaliseVoiceUrl, providerOf } from '../lib/voiceRoom';
 
 /**
@@ -20,36 +22,29 @@ export function VoiceRoomBar({ compact = false }: { compact?: boolean }) {
         href={voiceRoomUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold
-          bg-success/10 border border-success/30 text-success
-          hover:bg-success/20 transition-colors"
+        className="inline-flex h-11 items-center gap-2 rounded-2xl bg-success px-3.5 text-sm font-extrabold text-print hover:brightness-110"
         title={`Join voice on ${provider}`}
       >
-        <Mic size={14} />
+        <Mic size={19} strokeWidth={2.5} />
         <span className="hidden sm:inline">Voice</span>
       </a>
     );
   }
 
   return (
-    <div className="flex items-center gap-3 p-3 rounded-xl bg-success/[0.07] border border-success/25">
-      <div className="p-2 rounded-lg bg-success/10 text-success shrink-0">
-        <Mic size={16} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-ink">Voice room is open</p>
-        <p className="text-xs text-ink-muted truncate">
-          {provider} • everyone joins here to talk
-        </p>
-      </div>
+    <div className="flex items-center gap-4 rounded-3xl bg-surface p-4 solid-shadow-sm">
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-success text-print"><Mic size={24} strokeWidth={2.5} /></span>
+      <p className="min-w-0 flex-1 leading-snug text-ink-muted">
+        <span className="block font-bold text-ink">The voice room is open</span>
+        Everyone is talking on {provider}.
+      </p>
       <a
         href={voiceRoomUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold
-          bg-success text-base hover:brightness-110 transition-all active:scale-[0.97]"
+        className="inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-2xl px-5 font-extrabold text-print key"
       >
-        Join <ExternalLink size={13} />
+        Join <ExternalLink size={18} strokeWidth={2.5} />
       </a>
     </div>
   );
@@ -92,73 +87,29 @@ export function VoiceRoomSetting() {
   };
 
   return (
-    <div className="space-y-3">
-      <h4 className="font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-        <Mic size={14} /> Voice Room
-      </h4>
-
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Link2
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
-          />
-          <input
-            type="url"
-            inputMode="url"
-            value={draft}
-            onChange={e => setDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') save();
-            }}
-            placeholder="Paste a Meet, Zoom or Discord link"
-            aria-invalid={isInvalid || undefined}
-            aria-label="Voice room link"
-            className={`w-full h-10 pl-9 pr-3 rounded-xl border bg-base/60 text-sm text-ink
-              placeholder:text-ink-muted/60 transition-all
-              focus-visible:outline-none focus-visible:ring-2
-              ${isInvalid
-                ? 'border-danger/70 focus-visible:ring-danger/40'
-                : 'border-edge/70 focus-visible:ring-accent/40 focus-visible:border-accent'}`}
-          />
-        </div>
-
-        <button
-          onClick={save}
-          disabled={isInvalid || !isDirty}
-          className="shrink-0 h-10 px-4 rounded-xl text-sm font-semibold bg-accent text-base
-            hover:brightness-110 transition-all active:scale-[0.97]
-            disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {saved ? <Check size={16} /> : 'Set'}
-        </button>
-
+    <section className="rounded-3xl bg-elevated p-5 inset-tray">
+      <h3 className="text-xl font-extrabold text-ink">Voice room</h3>
+      <p className="mt-1 leading-snug text-ink-muted">
+        Paste a call link and everyone gets a Join button. The game cannot mute a call, so agree to go quiet when you should be asleep.
+      </p>
+      <div className="mt-4 flex gap-2.5">
+        <input
+          type="url"
+          inputMode="url"
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') save(); }}
+          placeholder="Meet, Zoom or Discord link"
+          aria-invalid={isInvalid || undefined}
+          aria-label="Voice room link"
+          className={clsx('h-12 min-w-0 flex-1 rounded-2xl bg-paper px-4 font-medium text-print placeholder:text-print/45', isInvalid && 'ring-4 ring-danger')}
+        />
+        <Button onClick={save} disabled={isInvalid || !isDirty}>{saved ? <Check size={20} strokeWidth={3} /> : 'Set'}</Button>
         {settings.voiceRoomUrl && (
-          <button
-            onClick={clear}
-            className="shrink-0 h-10 w-10 grid place-items-center rounded-xl border border-edge/70
-              text-ink-muted hover:text-danger hover:border-danger/50 transition-colors"
-            title="Remove voice room"
-            aria-label="Remove voice room"
-          >
-            <X size={15} />
-          </button>
+          <Button onClick={clear} variant="secondary" size="icon" title="Remove voice room" aria-label="Remove voice room"><X size={20} strokeWidth={3} /></Button>
         )}
       </div>
-
-      {isInvalid && (
-        <p className="text-xs text-danger">
-          That does not look like a valid link. It should start with https://
-        </p>
-      )}
-
-      <p className="text-xs text-ink-muted/80 flex items-start gap-1.5 leading-relaxed">
-        <Info size={13} className="shrink-0 mt-0.5" />
-        <span>
-          Everyone gets a Join button. The game cannot mute an external call, so
-          agree to stay muted outside discussion.
-        </span>
-      </p>
-    </div>
+      {isInvalid && <p className="mt-2 font-bold text-danger">That does not look like a link. It should start with https://</p>}
+    </section>
   );
 }

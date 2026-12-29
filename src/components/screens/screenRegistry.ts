@@ -15,34 +15,29 @@ export interface ModeScreens {
   elimination?: ComponentType;
 }
 
+// One lobby for every game: the room looks the same, only the paint changes.
+const LobbyRoom = lazy(() => import('./LobbyRoom'));
+
+// The three talking games differ in what is on the cards, not in how they play.
+const wordScreens: ModeScreens = {
+  lobby: LobbyRoom,
+  roleReveal: lazy(() => import('./WordReveal')),
+  dayPhase: lazy(() => import('./WordDay')),
+  gameOver: lazy(() => import('./WordGameOver')),
+};
+
 const screenRegistry: Record<GameModeId, ModeScreens> = {
   classic_mafia: {
-    lobby: lazy(() => import('./classic/LobbyRoom')),
-    roleReveal: lazy(() => import('./classic/RoleReveal')),
-    dayPhase: lazy(() => import('./classic/DayPhase')),
-    gameOver: lazy(() => import('./classic/GameOver')),
+    lobby: LobbyRoom,
+    roleReveal: lazy(() => import('../RoleCard')),
+    dayPhase: lazy(() => import('../DayPhase')),
+    gameOver: lazy(() => import('../GameOver')),
   },
-  word_impostor: {
-    lobby: lazy(() => import('./word_impostor/LobbyRoom')),
-    roleReveal: lazy(() => import('./word_impostor/RoleReveal')),
-    dayPhase: lazy(() => import('./word_impostor/DayPhase')),
-    gameOver: lazy(() => import('./word_impostor/GameOver')),
-    impostorGuess: lazy(() => import('./word_impostor/ImpostorGuessScreen')),
-  },
-  undercover: {
-    lobby: lazy(() => import('./undercover/LobbyRoom')),
-    roleReveal: lazy(() => import('./undercover/RoleReveal')),
-    dayPhase: lazy(() => import('./undercover/DayPhase')),
-    gameOver: lazy(() => import('./undercover/GameOver')),
-  },
-  frequency_spy: {
-    lobby: lazy(() => import('./frequency_spy/LobbyRoom')),
-    roleReveal: lazy(() => import('./frequency_spy/RoleReveal')),
-    dayPhase: lazy(() => import('./frequency_spy/DayPhase')),
-    gameOver: lazy(() => import('./frequency_spy/GameOver')),
-  },
+  word_impostor: { ...wordScreens, impostorGuess: lazy(() => import('./ImpostorGuess')) },
+  undercover: wordScreens,
+  frequency_spy: wordScreens,
   deadlock: {
-    lobby: lazy(() => import('./deadlock/LobbyRoom')),
+    lobby: LobbyRoom,
     roleReveal: lazy(() => import('./deadlock/RoleReveal')),
     // Meetings share the voting machinery but are framed around the station,
     // so they get their own screen rather than Word Impostor's.

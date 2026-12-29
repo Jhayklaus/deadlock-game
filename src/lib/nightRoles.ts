@@ -34,28 +34,28 @@ export interface NightAbility {
 export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   mafia: {
     action: 'KILL',
-    label: 'Kill Target',
+    label: 'Kill',
     prompt: 'Choose tonight’s victim',
     tone: 'danger',
     hint: 'Agree on a target with your partners. Only one kill lands per night.',
   },
   serial_killer: {
     action: 'KILL',
-    label: 'Kill Target',
+    label: 'Kill',
     prompt: 'Choose tonight’s victim',
     tone: 'danger',
     hint: 'You work alone. Everyone else is in your way.',
   },
   vigilante: {
     action: 'KILL',
-    label: 'Take the Shot',
+    label: 'Shoot',
     prompt: 'Choose who to shoot',
     tone: 'danger',
     hint: 'Shoot a Town member by mistake and the guilt will kill you too.',
   },
   doctor: {
     action: 'SAVE',
-    label: 'Save Life',
+    label: 'Save',
     prompt: 'Choose who to heal',
     canTargetSelf: true,
     tone: 'primary',
@@ -63,7 +63,7 @@ export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   },
   bodyguard: {
     action: 'PROTECT',
-    label: 'Stand Guard',
+    label: 'Guard',
     prompt: 'Choose who to guard',
     tone: 'primary',
     hint: 'If your charge is attacked, you take the blow instead and die.',
@@ -84,7 +84,7 @@ export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   },
   lookout: {
     action: 'WATCH',
-    label: 'Stake Out',
+    label: 'Watch',
     prompt: 'Choose who to watch',
     tone: 'accent',
     hint: 'You see the name of everyone who visits them tonight.',
@@ -98,7 +98,7 @@ export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   },
   veteran: {
     action: 'ALERT',
-    label: 'Go on Alert',
+    label: 'Go on alert',
     prompt: 'Stand watch tonight',
     selfTarget: true,
     charges: 3,
@@ -107,7 +107,7 @@ export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   },
   survivor: {
     action: 'VEST',
-    label: 'Put on Vest',
+    label: 'Put on the vest',
     prompt: 'Protect yourself tonight',
     selfTarget: true,
     charges: 3,
@@ -116,7 +116,7 @@ export const NIGHT_ABILITIES: Partial<Record<Role, NightAbility>> = {
   },
   witch: {
     action: 'CONTROL',
-    label: 'Cast Control',
+    label: 'Send them',
     prompt: 'Choose who to control',
     secondPrompt: 'Point their action at',
     twoTargets: true,

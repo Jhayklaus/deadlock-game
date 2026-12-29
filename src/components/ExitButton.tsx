@@ -1,10 +1,13 @@
 import { LogOut } from 'lucide-react';
+import { HeaderButton } from './HeaderButton';
 import { networkManager } from '../lib/network';
 
 /** Leaves the game for good, after asking. */
 export default function ExitButton() {
   return (
-    <button
+    <HeaderButton
+      icon={LogOut}
+      label="Exit game"
       onClick={() => {
         if (confirm('Are you sure you want to exit?')) {
           networkManager.disconnect();
@@ -15,12 +18,6 @@ export default function ExitButton() {
           window.location.href = '/';
         }
       }}
-      className="grid h-11 w-11 place-items-center rounded-xl text-ink-muted
-        transition-colors hover:bg-danger/10 hover:text-danger"
-      title="Exit Game"
-      aria-label="Exit game"
-    >
-      <LogOut size={18} />
-    </button>
+    />
   );
 }

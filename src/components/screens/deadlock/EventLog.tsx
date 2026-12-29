@@ -8,14 +8,14 @@ import type { StationEvent, StationEventKind } from '../../../lib/station/state'
 const STYLES: Record<StationEventKind, [LucideIcon, string]> = {
   round: [Flag, 'text-ink-muted'],
   kill: [Skull, 'text-danger'],
-  saved: [ShieldPlus, 'text-cyan-300'],
-  vent: [AirVent, 'text-orange-300'],
-  ability: [Sparkles, 'text-fuchsia-300'],
-  task: [Check, 'text-success/80'],
+  saved: [ShieldPlus, 'text-info'],
+  vent: [AirVent, 'text-warning'],
+  ability: [Sparkles, 'text-info'],
+  task: [Check, 'text-success'],
   sabotage: [Lightbulb, 'text-warning'],
   fix: [Wrench, 'text-accent'],
-  meeting: [Megaphone, 'text-sky-300'],
-  vote: [Vote, 'text-sky-300'],
+  meeting: [Megaphone, 'text-info'],
+  vote: [Vote, 'text-info'],
 };
 
 const clock = (ms: number) => {
@@ -26,17 +26,17 @@ const clock = (ms: number) => {
 /** What really happened, newest first. */
 export default function EventLog({ log, className }: { log: ReadonlyArray<StationEvent>; className?: string }) {
   const start = log[0]?.at ?? 0;
-  if (log.length === 0) return <p className={clsx('p-4 text-center text-sm text-ink-muted', className)}>Nothing has happened yet.</p>;
+  if (log.length === 0) return <p className={clsx('p-5 text-center text-ink-muted', className)}>Nothing has happened yet.</p>;
   return (
     <ol aria-label="What really happened" className={clsx('select-text', className)}>
       {[...log].reverse().map(e => {
         const [Icon, tone] = STYLES[e.kind];
         const quiet = e.kind === 'task' || e.kind === 'round';
         return (
-          <li key={e.n} className={clsx('flex items-start gap-2.5 px-3 py-1.5 text-[13px] leading-snug', quiet ? 'text-ink-muted' : 'text-ink')}>
-            <Icon size={14} className={clsx('mt-0.5 shrink-0', tone)} />
+          <li key={e.n} className={clsx('flex items-start gap-3 px-4 py-2 text-sm leading-snug', quiet ? 'text-ink-muted' : 'text-ink')}>
+            <Icon size={17} strokeWidth={2.5} className={clsx('mt-px shrink-0', tone)} />
             <span className="min-w-0 flex-1">{e.text}</span>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">{clock(e.at - start)}</span>
+            <span className="shrink-0 text-xs font-bold tabular text-ink-muted">{clock(e.at - start)}</span>
           </li>
         );
       })}

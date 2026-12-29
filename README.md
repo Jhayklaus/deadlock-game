@@ -71,6 +71,7 @@ The game cycles through **Day** and **Night** phases:
   - **Mafia Chat:** Private channel for Mafia members.
   - **Whisper System:** Private messaging between players.
   - **Dead Chat:** For eliminated players (and the Medium).
+- **A Cast of Its Own:** Every player picks a face from twenty toy suspects, every role has its own figure, and each game is a room in its own colour. All of it is modelled and rendered from code in [`scripts/art`](scripts/art/README.md).
 - **Mobile-First Design:** Responsive UI with specialized mobile chat drawers and optimized layouts.
 - **Host Controls:** Kick players, add bots, and customize game settings.
 - **Watch Instead of Play:** The host can sit a game out and see all of it: every role, every move and every vote, in any mode. It works with nothing but bots in the room.
@@ -148,6 +149,8 @@ This project uses a modern web development stack:
 - **Styling:** [Tailwind CSS](https://tailwindcss.com/) + [clsx](https://www.npmjs.com/package/clsx) / [tailwind-merge](https://www.npmjs.com/package/tailwind-merge)
 - **State Management:** [Zustand](https://github.com/pmndrs/zustand)
 - **Icons:** [Lucide React](https://lucide.dev/)
+- **Type:** [Rammetto One](https://fonts.google.com/specimen/Rammetto+One) for titles, [Gabarito](https://fonts.google.com/specimen/Gabarito) for everything else
+- **Art:** 3D, rendered with [Blender's Python module](https://pypi.org/project/bpy/)
 - **Language:** TypeScript
 
 ### Backend

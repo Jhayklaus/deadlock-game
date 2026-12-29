@@ -14,10 +14,10 @@ import { Cable, Brain, KeyRound } from 'lucide-react';
 type TaskKind = 'wires' | 'memory' | 'keypad';
 
 const WIRE_COLOURS = [
-  { id: 'r', class: 'bg-red-500', ring: 'ring-red-500' },
-  { id: 'b', class: 'bg-blue-500', ring: 'ring-blue-500' },
-  { id: 'g', class: 'bg-emerald-500', ring: 'ring-emerald-500' },
-  { id: 'y', class: 'bg-amber-400', ring: 'ring-amber-400' },
+  { id: 'r', class: 'bg-[#f0525a]' },
+  { id: 'b', class: 'bg-[#4aa8ff]' },
+  { id: 'g', class: 'bg-[#3ddc84]' },
+  { id: 'y', class: 'bg-[#ffc52e]' },
 ];
 
 function shuffle<T>(xs: T[]): T[] {
@@ -60,17 +60,17 @@ function WireTask({ onDone }: { onDone: () => void }) {
             disabled={joined.includes(w.id)}
             onClick={() => setPicked(w.id)}
             className={clsx(
-              'w-14 h-7 rounded-md transition-all duration-200',
+              'h-11 w-16 rounded-xl transition-all duration-200 shadow-[inset_0_3px_0_rgb(255_255_255/0.35),0_4px_0_rgb(var(--pit))]',
               w.class,
               joined.includes(w.id) && 'opacity-30',
-              picked === w.id && `ring-2 ring-offset-2 ring-offset-elevated ${w.ring} scale-105`
+              picked === w.id && `ring-4 ring-paper scale-105`
             )}
             aria-label={`Wire ${w.id}`}
           />
         ))}
       </div>
 
-      <div className="flex-1 border-t border-dashed border-edge/60" />
+      <div className="flex-1 border-t-4 border-dotted border-ink/25" />
 
       <div className="flex flex-col gap-3">
         {right.map(w => (
@@ -79,7 +79,7 @@ function WireTask({ onDone }: { onDone: () => void }) {
             disabled={joined.includes(w.id)}
             onClick={() => connect(w.id)}
             className={clsx(
-              'w-14 h-7 rounded-md transition-all duration-200',
+              'h-11 w-16 rounded-xl transition-all duration-200 shadow-[inset_0_3px_0_rgb(255_255_255/0.35),0_4px_0_rgb(var(--pit))]',
               w.class,
               joined.includes(w.id) && 'opacity-30',
               wrong === w.id && 'animate-shake'
@@ -138,8 +138,8 @@ function MemoryTask({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <p className="text-xs text-ink-muted">
-        {showing ? 'Watch the sequence…' : `Repeat it — ${step}/${sequence.length}`}
+      <p className="font-bold text-ink">
+        {showing ? 'Watch the lights' : `Your turn: ${step} of ${sequence.length}`}
       </p>
       <div className={clsx('grid grid-cols-3 gap-2', wrong && 'animate-shake')}>
         {Array.from({ length: 9 }, (_, i) => (
@@ -148,10 +148,8 @@ function MemoryTask({ onDone }: { onDone: () => void }) {
             onClick={() => press(i)}
             disabled={showing}
             className={clsx(
-              'w-12 h-12 rounded-lg border transition-all duration-150',
-              lit === i
-                ? 'bg-accent border-accent scale-105'
-                : 'bg-surface/60 border-edge/60 hover:border-edge'
+              'h-14 w-14 rounded-2xl transition-all duration-150 solid-shadow-sm',
+              lit === i ? 'scale-110 bg-accent' : 'bg-surface enabled:hover:brightness-110 enabled:active:bg-accent'
             )}
             aria-label={`Tile ${i + 1}`}
           />
@@ -197,14 +195,10 @@ function KeypadTask({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <div className="text-center">
-        <p className="text-[10px] uppercase tracking-[0.22em] text-ink-muted mb-1">Code</p>
-        <p className="text-2xl font-mono tracking-[0.35em] text-accent">{code}</p>
-      </div>
+      <p className="font-bold text-ink">The code is <span className="ml-1 font-display text-2xl text-accent">{code}</span></p>
       <div className={clsx(
-        'h-9 px-4 grid place-items-center rounded-lg border border-edge/60 bg-base/50',
-        'font-mono text-lg tracking-[0.35em] text-ink min-w-[7rem]',
-        wrong && 'animate-shake border-danger/60'
+        'grid h-12 min-w-[9rem] place-items-center rounded-2xl bg-paper px-4 font-display text-xl text-print',
+        wrong && 'animate-shake'
       )}>
         {entry.padEnd(code.length, '·')}
       </div>
@@ -215,8 +209,7 @@ function KeypadTask({ onDone }: { onDone: () => void }) {
             onClick={() => press(d)}
             aria-label={`Key ${d}`}
             className={clsx(
-              'w-11 h-11 rounded-lg border border-edge/60 bg-surface/60 text-ink',
-              'font-mono hover:border-accent/50 hover:bg-accent/10 transition-colors active:scale-95',
+              'grid h-12 w-14 place-items-center rounded-2xl font-display text-lg text-ink key key-surface',
               d === '0' && 'col-start-2'
             )}
           >

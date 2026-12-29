@@ -5,9 +5,9 @@ import { voiceManager, type VoiceStatus } from '../lib/voice';
 import { Mic, MicOff, Volume2, MoonStar, Users, Skull } from 'lucide-react';
 
 const CHANNEL_LABEL: Record<string, { label: string; icon: typeof Users; tone: string }> = {
-  town: { label: 'Town', icon: Users, tone: 'text-accent' },
-  mafia: { label: 'Mafia', icon: MoonStar, tone: 'text-danger' },
-  dead: { label: 'Dead', icon: Skull, tone: 'text-ink-muted' },
+  town: { label: 'Town', icon: Users, tone: '' },
+  mafia: { label: 'Mafia', icon: MoonStar, tone: '' },
+  dead: { label: 'Dead', icon: Skull, tone: '' },
 };
 
 /**
@@ -46,11 +46,11 @@ export default function VoiceControl() {
   if (!status.channel) {
     return (
       <div
-        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold
-          bg-surface/50 border border-edge/50 text-ink-muted/70"
+        className="inline-flex h-11 items-center gap-2 rounded-2xl px-3.5 text-sm font-extrabold
+          bg-elevated text-ink-muted"
         title={status.reason || 'No voice right now'}
       >
-        <MicOff size={14} />
+        <MicOff size={19} strokeWidth={2.5} />
         <span className="hidden sm:inline">Silent</span>
       </div>
     );
@@ -65,11 +65,11 @@ export default function VoiceControl() {
   if (!status.canPublish) {
     return (
       <div
-        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold
-          bg-surface/60 border border-edge/60 text-ink-muted"
+        className="inline-flex h-11 items-center gap-2 rounded-2xl px-3.5 text-sm font-extrabold
+          bg-elevated text-ink"
         title={status.reason}
       >
-        <Volume2 size={14} className={othersSpeaking > 0 ? 'text-accent animate-pulse' : undefined} />
+        <Volume2 size={19} strokeWidth={2.5} className={othersSpeaking > 0 ? 'text-accent animate-pulse' : undefined} />
         <span className="hidden sm:inline">Listening</span>
       </div>
     );
@@ -80,19 +80,19 @@ export default function VoiceControl() {
       onClick={() => voiceManager.toggleMute()}
       title={`${meta.label} voice — ${status.muted ? 'click to unmute' : 'click to mute'}`}
       className={clsx(
-        'inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold',
-        'border transition-all duration-200 active:scale-[0.97]',
+        'inline-flex h-11 items-center gap-2 rounded-2xl px-3.5 text-sm font-extrabold',
+        'key',
         status.muted
-          ? 'bg-surface/60 border-edge/60 text-ink-muted hover:text-ink'
-          : 'bg-success/15 border-success/40 text-success',
+          ? 'key-surface text-ink-muted'
+          : '[--key:var(--success)] text-print',
         iAmSpeaking && !status.muted && 'animate-pulse-glow'
       )}
     >
-      {status.muted ? <MicOff size={14} /> : <Mic size={14} />}
+      {status.muted ? <MicOff size={19} strokeWidth={2.5} /> : <Mic size={19} strokeWidth={2.5} />}
       <span className="hidden sm:inline">{meta.label}</span>
-      <Icon size={12} className={clsx('hidden md:inline', meta.tone)} />
+      <Icon size={16} strokeWidth={2.5} className={clsx('hidden md:inline', meta.tone)} />
       {othersSpeaking > 0 && (
-        <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+        <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-print animate-pulse" />
       )}
     </button>
   );

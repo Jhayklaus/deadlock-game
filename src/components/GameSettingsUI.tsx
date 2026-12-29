@@ -1,111 +1,102 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { clsx } from 'clsx';
+import { Minus, Plus } from 'lucide-react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
-import { GameSettings } from '../lib/types';
-import { Settings, Clock, Users, Gavel, Radar, Eye, ChevronDown, Plus, Minus } from 'lucide-react';
-import type { RoleChance, StationRole } from '../data/stationRoles';
+import type { GameSettings } from '../lib/types';
+import type { RoleChance } from '../data/stationRoles';
 import { chanceOf, OPTIONAL_ROLES, rolesInPlay, SIDE_NAMES } from '../data/stationRoles';
+import { roleLook } from '../data/roleLook';
 import { VoiceRoomSetting } from './VoiceRoom';
-import { clsx } from 'clsx';
+import { RoleChip } from './game/RoleCards';
+import { segItem, segTray } from './ui/segments';
 
 /** Roles grouped by the side they win with. */
 const ROLE_GROUPS = [
-  {
-    label: 'Town',
-    tone: 'text-ink-muted',
-    roles: ['detective', 'doctor', 'bodyguard', 'vigilante', 'mayor', 'medium',
-            'escort', 'veteran', 'lookout', 'spy'] as const,
-  },
-  { label: 'Mafia', tone: 'text-danger/80', roles: ['mafia', 'framer'] as const },
-  {
-    label: 'Neutral',
-    tone: 'text-warning/80',
-    roles: ['serial_killer', 'jester', 'survivor', 'executioner', 'witch'] as const,
-  },
-];
-
-const SIDE_TONES = { crew: 'text-accent', neutral: 'text-fuchsia-300', impostor: 'text-danger' } as const;
+  { label: 'The Town', roles: ['detective', 'doctor', 'bodyguard', 'vigilante', 'mayor', 'medium', 'escort', 'veteran', 'lookout', 'spy'] },
+  { label: 'The Mafia', roles: ['mafia', 'framer'] },
+  { label: 'Out for themselves', roles: ['serial_killer', 'jester', 'survivor', 'executioner', 'witch'] },
+] as const;
 
 const CHANCES: ReadonlyArray<[RoleChance, string]> = [['off', 'Off'], ['maybe', 'Maybe'], ['always', 'Always']];
 
-/** One Deadlock role: what it does, and whether it turns up. */
-function RoleRow({ role, chance, onChange }: {
-  role: StationRole; chance: RoleChance; onChange: (chance: RoleChance) => void;
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="rounded-3xl bg-elevated p-5 inset-tray">
+      <h3 className="text-xl font-extrabold text-ink">{title}</h3>
+      {hint && <p className="mt-1 leading-snug text-ink-muted">{hint}</p>}
+      <div className="mt-4 space-y-5">{children}</div>
+    </section>
+  );
+}
+
+function Slider({ label, value, unit = '', min, max, step, onChange }: {
+  label: string; value: number; unit?: string; min: number; max: number; step: number; onChange: (value: number) => void;
 }) {
   return (
-    <li className={clsx('rounded-xl border border-edge/60 bg-base/40 p-3', chance === 'off' && 'opacity-60')}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={clsx('text-sm font-semibold', SIDE_TONES[role.side])}>{role.name}</span>
-        <div role="radiogroup" aria-label={role.name} className="flex rounded-lg border border-edge/60 p-0.5">
-          {CHANCES.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={chance === value}
-              onClick={() => onChange(value)}
-              className={clsx(
-                'min-h-[32px] rounded-md px-2.5 text-xs font-semibold transition-colors',
-                chance === value ? 'bg-accent text-base' : 'text-ink-muted hover:text-ink'
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">{role.brief}</p>
-    </li>
+    <label className="block">
+      <span className="mb-2 flex items-baseline justify-between gap-3 font-bold text-ink">
+        {label} <span className="font-display text-lg text-accent">{value}{unit}</span>
+      </span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(parseInt(e.target.value))} className="w-full" />
+    </label>
+  );
+}
+
+function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-5">
+      <span>
+        <span className="block font-bold text-ink">{label}</span>
+        <span className="mt-0.5 block text-sm leading-snug text-ink-muted">{hint}</span>
+      </span>
+      <input type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} className="switch shrink-0" />
+    </label>
   );
 }
 
 export default function GameSettingsUI() {
-  const [rolesOpen, setRolesOpen] = useState(false);
-  const { settings, isHost, gameMode } = useGameStore(state => ({
+  const { settings, isHost, gameMode, playerCount } = useGameStore(state => ({
     settings: state.settings,
     isHost: state.myId === state.hostId,
     gameMode: state.gameMode,
+    playerCount: Object.keys(state.players).length,
   }));
 
   const isClassic = gameMode === 'classic_mafia';
   const isDeadlock = gameMode === 'deadlock';
-  const playerCount = Object.keys(useGameStore.getState().players).length;
   // Never offer so many impostors that they would start at parity and win at once.
   const maxImpostors = Math.max(1, Math.floor((playerCount - 1) / 2));
-  const enabledRoleCount = Object.values(settings.roles).filter(r => r.count > 0).length;
 
   if (!isHost) {
+    const roles = rolesInPlay(settings.deadlockRoles);
+    const times: Array<[string, number]> = [
+      ...(isClassic ? [['Night', settings.nightDuration] as [string, number]] : []),
+      ['Talking', settings.discussionDuration],
+      ['Voting', settings.votingDuration],
+    ];
     return (
-      <div className="p-6 h-full flex flex-col justify-center items-center text-center">
-        <Settings size={40} className="text-ink-muted/50 mb-4" />
-        <h3 className="text-base font-heading font-semibold text-ink mb-1.5">Game settings</h3>
-        <p className="text-ink-muted text-sm mb-6">Only the host can configure the game.</p>
-        
-        <div className="grid grid-cols-1 gap-4 w-full max-w-xs text-left">
-          {isClassic && (
-          <div className="flex items-center justify-between p-3 bg-base/40 rounded-xl border border-edge/50">
-             <span className="text-ink-muted text-sm flex items-center gap-2"><Clock size={14} /> Night</span>
-             <span className="font-mono text-ink tabular">{settings.nightDuration}s</span>
-          </div>
-          )}
-          <div className="flex items-center justify-between p-3 bg-base/40 rounded-xl border border-edge/50">
-             <span className="text-ink-muted text-sm flex items-center gap-2"><Clock size={14} /> Discuss</span>
-             <span className="font-mono text-ink tabular">{settings.discussionDuration}s</span>
-          </div>
-          <div className="flex items-center justify-between p-3 bg-base/40 rounded-xl border border-edge/50">
-             <span className="text-ink-muted text-sm flex items-center gap-2"><Clock size={14} /> Vote</span>
-             <span className="font-mono text-ink tabular">{settings.votingDuration}s</span>
-          </div>
-        </div>
-        {isDeadlock && rolesInPlay(settings.deadlockRoles).length > 0 && (
-          <div className="mt-5 w-full max-w-xs text-left">
-            <p className="mb-2 text-sm font-semibold text-ink">Roles you might get</p>
-            <ul className="space-y-1.5 text-xs leading-relaxed text-ink-muted">
-              {rolesInPlay(settings.deadlockRoles).map(r => (
-                <li key={r.id}><strong className={SIDE_TONES[r.side]}>{r.name}.</strong> {r.brief}</li>
+      <div className="space-y-4 p-5 pt-1">
+        <p className="text-ink-muted">The host picks these. This is what you are in for.</p>
+        <dl className="flex gap-3">
+          {times.map(([label, seconds]) => (
+            <div key={label} className="flex-1 rounded-3xl bg-elevated px-3 py-4 text-center inset-tray">
+              <dd className="font-display text-2xl text-accent">{seconds}s</dd>
+              <dt className="mt-1 font-bold text-ink">{label}</dt>
+            </div>
+          ))}
+        </dl>
+        {isDeadlock && roles.length > 0 && (
+          <Section title="Roles you might get">
+            <ul className="space-y-3">
+              {roles.map(r => (
+                <li key={r.id} className="flex items-center gap-4">
+                  <RoleChip role={r.id} className="h-16 w-16 rounded-2xl" />
+                  <p className="leading-snug text-ink-muted"><strong className="font-display font-normal text-ink">{r.name}.</strong> {r.brief}</p>
+                </li>
               ))}
             </ul>
-          </div>
+          </Section>
         )}
       </div>
     );
@@ -128,39 +119,25 @@ export default function GameSettingsUI() {
   };
 
   return (
-    <div className="p-6 w-full">
-      <h3 className="text-xl font-heading font-semibold text-ink mb-6 flex items-center gap-2.5">
-        <Settings size={20} className="text-accent" /> Game settings
-      </h3>
-
-      <div className="space-y-8">
-        <VoiceRoomSetting />
-
-        {isDeadlock && (
-          <div className="space-y-4">
-            <h4 className="font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-              <Radar size={14} /> Station
-            </h4>
-
-            <div className="space-y-2">
-              <label className="text-xs text-ink-muted font-bold uppercase">Impostors</label>
-              <div className="flex gap-2">
+    <div className="w-full space-y-4 p-5 pt-1">
+      {isDeadlock && (
+        <>
+          <Section title="The station">
+            <div>
+              <p className="mb-2 font-bold text-ink">Impostors</p>
+              <div className={segTray}>
                 {Array.from({ length: Math.min(3, maxImpostors) + 1 }, (_, i) => i).map(n => (
                   <button
                     key={n}
+                    aria-pressed={(settings.deadlockImpostors ?? 0) === n}
                     onClick={() => networkManager.updateSettings({ ...settings, deadlockImpostors: n })}
-                    className={clsx(
-                      'flex-1 h-10 rounded-xl border text-sm font-semibold transition-all active:scale-[0.97]',
-                      (settings.deadlockImpostors ?? 0) === n
-                        ? 'bg-accent text-base border-accent'
-                        : 'bg-surface/60 border-edge/60 text-ink-muted hover:text-ink hover:border-edge'
-                    )}
+                    className={segItem((settings.deadlockImpostors ?? 0) === n, 'flex-1')}
                   >
                     {n === 0 ? 'Auto' : n}
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-ink-muted">
+              <p className="mt-2 text-sm text-ink-muted">
                 {!settings.deadlockImpostors
                   ? 'One up to 8 players, two from 9.'
                   : playerCount < 5
@@ -168,292 +145,135 @@ export default function GameSettingsUI() {
                   : `Up to ${Math.min(3, maxImpostors)} with ${playerCount} players.`}
               </p>
             </div>
-
             {([
               { label: 'Tasks each', key: 'deadlockTasks', min: 1, max: 10, step: 1, unit: '' },
               { label: 'Kill cooldown', key: 'deadlockKillCooldown', min: 10, max: 60, step: 5, unit: 's' },
               { label: 'Sabotage cooldown', key: 'deadlockSabotageCooldown', min: 15, max: 90, step: 5, unit: 's' },
-            ] as const).map(t => (
-              <div key={t.key} className="space-y-2">
-                <label className="text-xs text-ink-muted font-bold uppercase">{t.label}</label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={t.min}
-                    max={t.max}
-                    step={t.step}
-                    value={(settings[t.key] as number) ?? t.min}
-                    onChange={e => updateSetting(t.key, parseInt(e.target.value))}
-                    className="w-full h-2 bg-surface rounded-lg appearance-none cursor-pointer"
-                  />
-                  <div className="text-right text-sm font-mono font-bold w-12 text-ink-muted">
-                    {(settings[t.key] as number) ?? t.min}{t.unit}
-                  </div>
-                </div>
+            ] as const).map(({ key, ...rest }) => (
+              <Slider key={key} {...rest} value={(settings[key] as number) ?? rest.min} onChange={v => updateSetting(key, v)} />
+            ))}
+          </Section>
+
+          <Section title="Special roles" hint="Maybe keeps people guessing. Always deals the role every game, as long as there is a seat for it.">
+            {(['crew', 'neutral', 'impostor'] as const).map(side => (
+              <div key={side}>
+                <h4 className="mb-2.5 font-bold text-ink-muted">{SIDE_NAMES[side]}</h4>
+                <ul className="space-y-3">
+                  {OPTIONAL_ROLES.filter(r => r.side === side).map(r => {
+                    const chance = chanceOf(settings.deadlockRoles, r.id);
+                    return (
+                      <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl bg-surface p-3">
+                        <RoleChip role={r.id} className={clsx('h-16 w-16 rounded-2xl', chance === 'off' && 'opacity-50 grayscale')} />
+                        <div className="min-w-[9rem] flex-1">
+                          <p className="font-display text-ink">{r.name}</p>
+                          <p className="mt-0.5 text-sm leading-snug text-ink-muted">{r.brief}</p>
+                        </div>
+                        <div role="radiogroup" aria-label={r.name} className={clsx(segTray, 'w-full sm:w-auto')}>
+                          {CHANCES.map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="radio"
+                              aria-checked={chance === value}
+                              onClick={() => networkManager.updateSettings({ ...settings, deadlockRoles: { ...settings.deadlockRoles, [r.id]: value } })}
+                              className={segItem(chance === value, 'flex-1 text-sm')}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             ))}
+          </Section>
+        </>
+      )}
 
-            <div className="space-y-3 pt-2">
-              <div>
-                <p className="text-xs text-ink-muted font-bold uppercase">Special roles</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                  Maybe keeps people guessing. Always deals the role every game, as long as there is a seat for it.
-                </p>
-              </div>
-              {(['crew', 'neutral', 'impostor'] as const).map(side => (
-                <div key={side}>
-                  <p className="mb-1.5 text-xs font-semibold text-ink">{SIDE_NAMES[side]}</p>
-                  <ul className="space-y-1.5">
-                    {OPTIONAL_ROLES.filter(r => r.side === side).map(r => (
-                      <RoleRow
-                        key={r.id}
-                        role={r}
-                        chance={chanceOf(settings.deadlockRoles, r.id)}
-                        onChange={chance => networkManager.updateSettings({
-                          ...settings, deadlockRoles: { ...settings.deadlockRoles, [r.id]: chance },
-                        })}
-                      />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+      <Section title="The clock">
+        {isClassic && <Slider label="Night" unit="s" min={10} max={120} step={5} value={settings.nightDuration} onChange={v => updateSetting('nightDuration', v)} />}
+        <Slider label="Talking" unit="s" min={30} max={300} step={10} value={settings.discussionDuration} onChange={v => updateSetting('discussionDuration', v)} />
+        <Slider label="Voting" unit="s" min={15} max={120} step={5} value={settings.votingDuration} onChange={v => updateSetting('votingDuration', v)} />
+      </Section>
 
+      <Section title="House rules">
+        <Toggle
+          label="Show the card of whoever is voted out"
+          hint="Off to begin with. Not knowing gives the table something to argue about."
+          on={settings.revealRoleOnElimination === true}
+          onChange={on => networkManager.updateSettings({ ...settings, revealRoleOnElimination: on })}
+        />
         {isClassic && (
-          <div className="space-y-3">
-            <h4 className="font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-              <Gavel size={14} /> Trial
-            </h4>
-
-            <label className="flex items-center justify-between gap-4 p-3 rounded-xl border border-edge/60 bg-base/40 cursor-pointer mb-3">
-              <span>
-                <span className="block text-sm font-semibold text-ink">Night tasks</span>
-                <span className="block text-xs text-ink-muted mt-0.5">
-                  Give players with no night action a small task. Finish the town&apos;s quota
-                  and discussion runs longer the next day.
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.nightTasksEnabled !== false}
-                onChange={e => networkManager.updateSettings({ ...settings, nightTasksEnabled: e.target.checked })}
-                className="w-5 h-5 shrink-0 accent-current text-accent cursor-pointer"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-4 p-3 rounded-xl border border-edge/60 bg-base/40 cursor-pointer">
-              <span>
-                <span className="block text-sm font-semibold text-ink">Trial before elimination</span>
-                <span className="block text-xs text-ink-muted mt-0.5">
-                  The accused gets to defend themselves, then the town votes guilty or innocent.
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.trialEnabled !== false}
-                onChange={e => networkManager.updateSettings({ ...settings, trialEnabled: e.target.checked })}
-                className="w-5 h-5 shrink-0 accent-current text-accent cursor-pointer"
-              />
-            </label>
-
+          <>
+            <Toggle
+              label="Night tasks"
+              hint="Chores for anyone with nothing to do at night. Finish enough and the next day runs longer."
+              on={settings.nightTasksEnabled !== false}
+              onChange={on => networkManager.updateSettings({ ...settings, nightTasksEnabled: on })}
+            />
+            <Toggle
+              label="A trial before anyone goes"
+              hint="The accused gets to speak, then the town votes guilty or innocent."
+              on={settings.trialEnabled !== false}
+              onChange={on => networkManager.updateSettings({ ...settings, trialEnabled: on })}
+            />
             {settings.trialEnabled !== false && (
-              <div className="grid grid-cols-2 gap-4">
-                {([
-                  { label: 'Defense', key: 'defenseDuration', min: 10, max: 120 },
-                  { label: 'Verdict', key: 'verdictDuration', min: 10, max: 120 },
-                ] as const).map(t => (
-                  <div key={t.key} className="space-y-2">
-                    <label className="text-xs text-ink-muted font-bold uppercase">{t.label}</label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="range"
-                        min={t.min}
-                        max={t.max}
-                        step={5}
-                        value={(settings[t.key] as number) ?? 30}
-                        onChange={e => updateSetting(t.key, parseInt(e.target.value))}
-                        className="w-full h-2 bg-surface rounded-lg appearance-none cursor-pointer"
-                      />
-                      <div className="text-right text-sm font-mono font-bold w-12 text-ink-muted">
-                        {(settings[t.key] as number) ?? 30}s
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Slider label="Speaking" unit="s" min={10} max={120} step={5} value={settings.defenseDuration ?? 30} onChange={v => updateSetting('defenseDuration', v)} />
+                <Slider label="Verdict" unit="s" min={10} max={120} step={5} value={settings.verdictDuration ?? 30} onChange={v => updateSetting('verdictDuration', v)} />
               </div>
             )}
-          </div>
+          </>
         )}
+      </Section>
 
-        {/* Applies to every mode — they all vote someone out. */}
-        <div className="space-y-3">
-          <h4 className="font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-            <Eye size={14} /> Reveals
-          </h4>
+      <VoiceRoomSetting />
 
-          <label className="flex items-center justify-between gap-4 p-3 rounded-xl border border-edge/60 bg-base/40 cursor-pointer">
-            <span>
-              <span className="block text-sm font-semibold text-ink">Reveal role when voted out</span>
-              <span className="block text-xs text-ink-muted mt-0.5">
-                Off by default. Keeping it hidden means the table has to argue about
-                whether the vote was right, instead of being told.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.revealRoleOnElimination === true}
-              onChange={e => networkManager.updateSettings({ ...settings, revealRoleOnElimination: e.target.checked })}
-              className="w-5 h-5 shrink-0 accent-current text-accent cursor-pointer"
-            />
-          </label>
-        </div>
-
-        {/* Timers */}
-        <div className="space-y-6">
-          <h4 className="font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-            <Clock size={16} /> Durations (seconds)
-          </h4>
-
-          <div className={clsx("grid gap-6", isClassic ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-2")}>
-            {[
-                isClassic && { label: 'Night Phase', key: 'nightDuration', min: 10, max: 120, step: 5 },
-                { label: 'Discussion', key: 'discussionDuration', min: 30, max: 300, step: 10 },
-                { label: 'Voting', key: 'votingDuration', min: 15, max: 120, step: 5 }
-            ].filter(Boolean).map((timer) => {
-                const t = timer as { label: string; key: string; min: number; max: number; step: number };
-                return (
-                <div key={t.key} className="space-y-2">
-                    <label className="text-xs text-ink-muted font-bold uppercase">{t.label}</label>
-                    <div className="flex items-center gap-3">
-                        <input
-                        type="range"
-                        min={t.min}
-                        max={t.max}
-                        step={t.step}
-                        value={settings[t.key as keyof GameSettings] as number}
-                        onChange={(e) => updateSetting(t.key as keyof GameSettings, parseInt(e.target.value))}
-                        className={"w-full h-2 bg-surface rounded-lg appearance-none cursor-pointer"}
-                        />
-                        <div className="text-right text-sm font-mono font-bold w-12 text-ink-muted tabular">
-                            {settings[t.key as keyof GameSettings] as number}s
-                        </div>
-                    </div>
-                </div>
-                );
-            })}
-          </div>
-        </div>
-
-        {/* Roles — Classic Mafia only */}
-        {isClassic && (
-        <div className="space-y-3">
-          <button
-            onClick={() => setRolesOpen(o => !o)}
-            className="w-full font-semibold text-ink-muted border-b border-edge/50 pb-2 flex items-center gap-2
-              text-xs uppercase tracking-wider hover:text-ink transition-colors"
-          >
-            <Users size={14} /> Roles
-            <span className="ml-auto flex items-center gap-2 normal-case tracking-normal">
-              <span className="text-ink">{enabledRoleCount} enabled</span>
-              <ChevronDown size={14} className={clsx('transition-transform duration-200', rolesOpen && 'rotate-180')} />
-            </span>
-          </button>
-
-          {/* Collapsed by default: seventeen roles expanded made the lobby
-              several screens tall and buried the start button. */}
-          {rolesOpen && (
-            <div className="space-y-5 animate-in fade-in slide-in-from-top-1 duration-200">
-              {ROLE_GROUPS.map(group => (
-                <div key={group.label}>
-                  <p className={clsx('text-[10px] uppercase tracking-[0.18em] mb-2', group.tone)}>
-                    {group.label}
-                  </p>
-                  <div className="space-y-1.5">
-                    {group.roles.map(role => {
-                      const cfg = settings.roles[role];
-                      const on = cfg.count > 0;
-                      return (
-                        <div
-                          key={role}
-                          className={clsx(
-                            'flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors',
-                            on ? 'bg-base/50 border-edge/60' : 'bg-base/25 border-edge/35'
-                          )}
-                        >
-                          <span className={clsx(
-                            'capitalize text-sm flex-1 min-w-0 truncate',
-                            on ? 'text-ink font-medium' : 'text-ink-muted'
-                          )}>
-                            {role.replace(/_/g, ' ')}
-                          </span>
-
-                          {/* Chance only matters for a role that can appear. */}
-                          {on && (
-                            <span className="hidden sm:flex items-center gap-2 shrink-0">
-                              <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                step="10"
-                                value={cfg.chance}
-                                onChange={e => updateRole(role, 'chance', parseInt(e.target.value))}
-                                className="w-20 h-1 bg-surface rounded-full appearance-none"
-                                aria-label={`${role} chance`}
-                              />
-                              <span className="text-[10px] text-ink-muted w-8 text-right tabular">
-                                {cfg.chance}%
-                              </span>
-                            </span>
-                          )}
-
-                          {/* Stepper beats a number input here — it is one tap
-                              on a phone and cannot be typed into nonsense. */}
-                          <span className="flex items-center gap-1 shrink-0">
-                            <button
-                              onClick={() => updateRole(role, 'count', Math.max(0, cfg.count - 1))}
-                              disabled={cfg.count === 0}
-                              className="w-7 h-7 grid place-items-center rounded-lg border border-edge/60 text-ink-muted
-                                hover:text-ink hover:border-edge disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                              aria-label={`One fewer ${role}`}
-                            >
-                              <Minus size={13} />
-                            </button>
-                            <span className={clsx(
-                              'w-6 text-center text-sm tabular font-semibold',
-                              on ? 'text-accent' : 'text-ink-muted/60'
-                            )}>
-                              {cfg.count}
-                            </span>
-                            <button
-                              onClick={() => updateRole(role, 'count', Math.min(5, cfg.count + 1))}
-                              disabled={cfg.count >= 5}
-                              className="w-7 h-7 grid place-items-center rounded-lg border border-edge/60 text-ink-muted
-                                hover:text-ink hover:border-edge disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                              aria-label={`One more ${role}`}
-                            >
-                              <Plus size={13} />
-                            </button>
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+      {isClassic && (
+        <Section title="Who is in town" hint="How many of each to deal, and how likely each one is to turn up. Everybody else is a Civilian.">
+          {ROLE_GROUPS.map(group => (
+            <div key={group.label}>
+              <h4 className="mb-2.5 font-bold text-ink-muted">{group.label}</h4>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {group.roles.map(role => {
+                  const { count, chance } = settings.roles[role];
+                  const on = count > 0;
+                  const { name } = roleLook('classic_mafia', role);
+                  return (
+                    <li key={role} className={clsx('rounded-3xl p-3', on ? 'bg-surface' : 'bg-pit/25')}>
+                      <div className="flex items-center gap-3">
+                        <RoleChip role={role} className={clsx('h-14 w-14 rounded-2xl', !on && 'opacity-45 grayscale')} />
+                        <span className={clsx('min-w-0 flex-1 font-bold leading-tight', on ? 'text-ink' : 'text-ink-muted')}>{name}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <Step icon={Minus} label={`One fewer ${name}`} disabled={count === 0} onClick={() => updateRole(role, 'count', count - 1)} />
+                          <span className={clsx('w-7 text-center font-display text-lg', on ? 'text-accent' : 'text-ink-muted')}>{count}</span>
+                          <Step icon={Plus} label={`One more ${name}`} disabled={count >= 5} onClick={() => updateRole(role, 'count', count + 1)} />
+                        </span>
+                      </div>
+                      {on && (
+                        <label className="mt-3 flex items-center gap-3 text-sm font-bold text-ink-muted">
+                          <input type="range" min={0} max={100} step={10} value={chance} onChange={e => updateRole(role, 'chance', parseInt(e.target.value))} className="min-w-0 flex-1" aria-label={`Chance of a ${name}`} />
+                          <span className="w-10 text-right">{chance}%</span>
+                        </label>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-          )}
-        </div>
-        )}
-
-        {/* Non-classic info note */}
-        {!isClassic && !isDeadlock && (
-          <div className="bg-base/40 border border-edge/50 rounded-xl p-4 text-center">
-            <p className="text-ink-muted text-sm">Role distribution for this mode is automatic.</p>
-          </div>
-        )}
-      </div>
+          ))}
+        </Section>
+      )}
     </div>
+  );
+}
+
+function Step({ icon: Icon, label, ...rest }: { icon: typeof Plus; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button aria-label={label} className="grid h-10 w-10 place-items-center rounded-xl bg-pit/40 text-ink hover:bg-pit/70 disabled:opacity-30" {...rest}>
+      <Icon size={17} strokeWidth={3.5} />
+    </button>
   );
 }

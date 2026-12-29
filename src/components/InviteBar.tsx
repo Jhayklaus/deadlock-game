@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { clsx } from 'clsx';
-import { Check, Copy, Hash, Link2, Share2 } from 'lucide-react';
+import { Check, Copy, Link2, Share2 } from 'lucide-react';
 import { useLobbyState } from '../hooks/useLobbyState';
 import { getMode } from '../modes/registry';
+import { Button } from './ui/Button';
 
 /**
  * The host's share block.
@@ -15,7 +16,7 @@ import { getMode } from '../modes/registry';
  * without a per-mode variant.
  */
 export default function InviteBar({
-  label = 'Room Code',
+  label = 'Room code',
   className,
 }: {
   /** Per-mode wording, e.g. Frequency Spy calls it an access code. */
@@ -46,61 +47,33 @@ export default function InviteBar({
   };
 
   return (
-    <div className={clsx('flex flex-col items-center md:items-end gap-2', className)}>
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-muted">
-        <Hash size={11} /> {label}
-      </span>
-
-      <div
-        className="flex w-full items-center justify-between gap-2 rounded-xl border border-edge/60
-          bg-base/60 py-2 pl-4 pr-2 transition-colors hover:border-accent/40 md:w-auto"
-      >
-        <code className="font-mono text-2xl font-bold tracking-[0.2em] text-accent">
-          {roomCode}
-        </code>
+    <div className={clsx('mx-auto flex max-w-md flex-col gap-3 md:mx-0', className)}>
+      <div className="flex items-center justify-between gap-3 rounded-3xl bg-paper py-2 pl-5 pr-2 text-print solid-shadow-sm">
+        <span className="text-left">
+          <span className="block text-sm font-bold text-print/60">{label}</span>
+          <code className="block font-display text-3xl leading-none text-print">{roomCode}</code>
+        </span>
         <button
           onClick={copyCode}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-muted
-            transition-colors hover:bg-surface hover:text-ink"
+          className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-print/70 transition-colors hover:bg-print/10 hover:text-print"
           title="Copy room code"
           aria-label="Copy room code"
         >
-          {copySuccess === 'Code copied!' ? (
-            <Check size={17} className="text-success" />
-          ) : (
-            <Copy size={17} />
-          )}
+          {copySuccess === 'Code copied!' ? <Check size={24} strokeWidth={3} /> : <Copy size={22} strokeWidth={2.5} />}
         </button>
       </div>
 
-      <div className="flex w-full items-center gap-2 md:w-auto">
-        <button
-          onClick={copyInviteLink}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-accent/30
-            bg-accent/10 px-3 py-2 text-xs font-semibold text-accent transition-colors
-            hover:bg-accent/20 md:flex-none min-h-[44px]"
-          title={inviteUrl}
-        >
-          {copySuccess === 'Link copied!' ? <Check size={14} /> : <Link2 size={14} />}
+      <div className="flex gap-3">
+        <Button onClick={copyInviteLink} className="flex-1" title={inviteUrl}>
+          {copySuccess === 'Link copied!' ? <Check size={20} strokeWidth={3} /> : <Link2 size={20} strokeWidth={2.5} />}
           {copySuccess === 'Link copied!' ? 'Link copied' : 'Copy invite link'}
-        </button>
-
+        </Button>
         {canShare && (
-          <button
-            onClick={share}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-edge/60
-              text-ink-muted transition-colors hover:border-accent/40 hover:text-ink"
-            title="Share invite link"
-            aria-label="Share invite link"
-          >
-            <Share2 size={15} />
-          </button>
+          <Button variant="secondary" size="icon" onClick={share} title="Share invite link" aria-label="Share invite link">
+            <Share2 size={20} strokeWidth={2.5} />
+          </Button>
         )}
       </div>
-
-      <p className="max-w-[16rem] text-center text-[10px] leading-snug text-ink-muted/70 md:text-right">
-        The link opens {getMode(gameMode).name} with this code filled in.
-      </p>
     </div>
   );
 }

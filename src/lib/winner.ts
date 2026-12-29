@@ -1,4 +1,6 @@
 import type { PlayerId } from './types';
+import type { StationSide } from '../data/stationRoles';
+import { STATION_ROLES } from '../data/stationRoles';
 
 /**
  * Did the player looking at the screen win?
@@ -17,11 +19,14 @@ import type { PlayerId } from './types';
  * rather than guessed at.
  */
 
+const station = (side: StationSide) =>
+  Object.values(STATION_ROLES).filter(r => r.side === side).map(r => r.id);
+
 /** Role ids that share a win, keyed by the winner id the engine reports. */
 const WINNERS: Record<string, ReadonlyArray<string>> = {
   // Word Impostor — note the plural, which is what the engine actually sends.
   crewmates: ['crewmate'],
-  impostor: ['impostor', 'station_impostor'],
+  impostor: ['impostor', ...station('impostor')],
 
   // Undercover. A Blank is not counted among the Undercoverts by the mode's
   // own win check, so they take the Town's result.
@@ -33,7 +38,9 @@ const WINNERS: Record<string, ReadonlyArray<string>> = {
   frequency_spy: ['frequency_spy'],
 
   // Deadlock
-  crew: ['station_crew'],
+  crew: station('crew'),
+  station_jester: ['station_jester'],
+  station_scavenger: ['station_scavenger'],
 };
 
 /**
@@ -59,4 +66,9 @@ export function didIWin(
 /** Every role id that shares the win, for highlighting the roster. */
 export function winningRoles(winnerId: string | null): ReadonlyArray<string> {
   return winnerId ? WINNERS[winnerId] ?? [] : [];
+}
+
+/** "The Crew win", but "The Jester wins". */
+export function winVerb(label: string | null | undefined): 'win' | 'wins' {
+  return /(s|crew|town|mafia)$/i.test((label ?? '').trim()) ? 'win' : 'wins';
 }

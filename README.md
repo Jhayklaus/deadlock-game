@@ -26,12 +26,24 @@ see what is in your line of sight.
 | Use a console, repair, or the emergency button | `E` / `Space` | Use |
 | Report a body | `R` | Report |
 | Station map | `M` / `Tab` | Map |
-| Crew: motion scan | `F` | Scan |
-| Impostor: kill, vent | `Q`, `V` | Kill, Vent |
+| Your role's own ability | `F` | Named after it |
+| Kill (Impostors), shoot (Sheriff) | `Q` | Kill, Shoot |
+| Vent (Impostors, Engineer) | `V` | Vent |
 | Impostor: lights, doors, reactor | `1` `2` `3` | Sabotage map |
 
-How it works, and how to add another map, is in
+| Side | Roles |
+|---|---|
+| Crew | Crew, Engineer, Medic, Tracker, Sheriff |
+| Neutral, wins alone | Jester, Scavenger |
+| Impostors | Impostor, Mimic, Cleaner |
+
+The host sets each special role to Off, Maybe or Always in the lobby. What they
+all do, how the mode works, and how to add another map or role is in
 [docs/deadlock-live-station.md](docs/deadlock-live-station.md).
+
+Deadlock has its own soundtrack, which follows the game: it changes when the
+lights fail, when the reactor is melting down and when a body is reported. It is
+written as code in `scripts/deadlock_score.py`.
 
 ## 🎮 Game Overview
 

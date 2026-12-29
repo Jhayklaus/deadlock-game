@@ -1,7 +1,7 @@
 import { useGameStore } from './lib/store';
 import { useEffect, Suspense } from 'react';
+import { useSoundtrack } from './hooks/useSoundtrack';
 import { networkManager } from './lib/network';
-import { soundManager } from './lib/sound';
 import Layout from './components/Layout';
 import NightPhase from './components/NightPhase';
 import EliminationReveal from './components/EliminationReveal';
@@ -29,13 +29,7 @@ function App() {
     gameMode: state.gameMode,
   }));
 
-  useEffect(() => {
-    if (phase !== 'lobby' && phase !== 'game_over') {
-        soundManager.playBackgroundMusic();
-    } else {
-        soundManager.stopBackgroundMusic();
-    }
-  }, [phase]);
+  useSoundtrack();
 
   useEffect(() => {
     const savedId = myId || undefined;

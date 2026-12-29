@@ -1,3 +1,5 @@
+import type { StationEffect } from './types';
+
 const MUTE_KEY = 'mafieux-muted';
 
 class SoundManager {
@@ -70,6 +72,13 @@ class SoundManager {
     }
   }
 
+  /** The shared context, woken if it can be. Until the player clicks something, it may not. */
+  audio(): AudioContext | null {
+    this.initContext();
+    if (this.context?.state === 'suspended') this.armGesture();
+    return this.context;
+  }
+
   playBeep(frequency: number = 440, duration: number = 0.1, type: OscillatorType = 'sine') {
     if (this.isMuted) return;
     this.initContext();
@@ -128,7 +137,8 @@ class SoundManager {
   }
 
   /**
-   * Background music.
+   * Background music, for every mode but Deadlock, which has a score of its own
+   * in lib/station/score.ts.
    *
    * Everything else in here is synthesised from oscillators, and the music
    * used to be too — a phonk loop built from an 808 cowbell riff, a sliding
@@ -143,6 +153,8 @@ class SoundManager {
   private bgAudio: HTMLAudioElement | null = null;
   private bgFadeTimer: number | null = null;
   private gestureArmed = false;
+  /** The theme was refused, and is wanted as soon as the player does anything. */
+  private themeWaiting = false;
 
   /** Sits under conversation; the game is people talking, not the music. */
   private static readonly BG_VOLUME = 0.35;
@@ -216,13 +228,16 @@ class SoundManager {
       window.removeEventListener('pointerdown', go);
       window.removeEventListener('keydown', go);
       this.gestureArmed = false;
-      if (!this.isMuted) this.playBackgroundMusic();
+      if (this.isMuted) return;
+      this.initContext();
+      if (this.themeWaiting) this.playBackgroundMusic();
     };
     window.addEventListener('pointerdown', go, { once: true });
     window.addEventListener('keydown', go, { once: true });
   }
 
   playBackgroundMusic() {
+    this.themeWaiting = false;
     if (this.isMuted) return;
     const el = this.ensureAudio();
     if (!el) return;
@@ -247,7 +262,9 @@ class SoundManager {
           // Only autoplay policy is worth waiting out. A browser that cannot
           // decode either encoding will reject every attempt, so retrying on
           // each click would just stall the same error forever.
-          if ((err as Error)?.name === 'NotAllowedError') this.armGesture();
+          if ((err as Error)?.name !== 'NotAllowedError') return;
+          this.themeWaiting = true;
+          this.armGesture();
         });
     } else {
       this.fadeTo(SoundManager.BG_VOLUME, 1500);
@@ -255,6 +272,7 @@ class SoundManager {
   }
 
   stopBackgroundMusic() {
+    this.themeWaiting = false;
     if (!this.bgAudio || this.bgAudio.paused) return;
     // Fade rather than cut; the pause lands at the end of the ramp.
     this.fadeTo(0, 400);
@@ -394,11 +412,6 @@ class SoundManager {
     this.slide(240, 90, 0.2, { type: 'square', volume: 0.05 });
   }
 
-  /** One wail of the reactor alarm. Called on a beat while it is melting down. */
-  playAlarm() {
-    this.slide(520, 760, 0.42, { type: 'sawtooth', volume: 0.05 });
-  }
-
   playPowerDown() {
     this.slide(420, 40, 1.1, { type: 'sawtooth', volume: 0.08 });
   }
@@ -422,17 +435,26 @@ class SoundManager {
     [523, 659, 784].forEach((f, i) => this.slide(f, f, 0.18, { type: 'triangle', volume: 0.09, delay: i * 0.08 }));
   }
 
-  /** A body found, or the button pressed. */
-  playMeetingCall() {
-    [0, 0.26, 0.52].forEach(delay => {
-      this.slide(660, 660, 0.12, { type: 'square', volume: 0.08, delay });
-      this.slide(495, 495, 0.12, { type: 'square', volume: 0.08, delay: delay + 0.13 });
-    });
-  }
-
-  playDeath() {
-    this.playKillSound();
-    this.slide(220, 38, 1.4, { type: 'sawtooth', volume: 0.11, delay: 0.06 });
+  /** The quieter things that can happen where you can see them. */
+  playStationEffect(kind: Exclude<StationEffect, 'kill'>) {
+    switch (kind) {
+      case 'vent': return this.playVent();
+      case 'shot':
+        this.hiss(1100, 0.32, 0.42);
+        this.slide(190, 42, 0.3, { type: 'square', volume: 0.16 });
+        return;
+      case 'shield':
+        this.slide(1250, 1900, 0.35, { type: 'triangle', volume: 0.09 });
+        this.slide(620, 930, 0.6, { volume: 0.07 });
+        return;
+      case 'morph':
+        this.slide(240, 1500, 0.32, { type: 'sawtooth', volume: 0.035 });
+        this.slide(1500, 300, 0.4, { type: 'square', volume: 0.025, delay: 0.2 });
+        return;
+      case 'gone':
+        this.hiss(420, 0.5, 0.2);
+        this.hiss(900, 0.3, 0.1, 0.25);
+    }
   }
 }
 

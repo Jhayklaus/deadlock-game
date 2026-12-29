@@ -1,9 +1,12 @@
+import { useEffect } from 'react';
 import { useGameStore } from '../../../lib/store';
+import { stationScore } from '../../../lib/station/score';
 import { networkManager } from '../../../lib/network';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { Trophy, Skull, RotateCcw, Crosshair, Wrench } from 'lucide-react';
-import { didIWin } from '../../../lib/winner';
+import { Trophy, Skull, RotateCcw, Crosshair, Wrench, Sparkles } from 'lucide-react';
+import { didIWin, roleWon, winVerb } from '../../../lib/winner';
+import { stationRole } from '../../../data/stationRoles';
 import CrewPortrait from './CrewPortrait';
 import { useSuits } from './useSuits';
 
@@ -20,8 +23,12 @@ export default function GameOver() {
     }));
 
   const colors = useSuits();
-  const impostorsWon = modeWinnerId === 'impostor';
+  const headline = modeWinnerId === 'impostor' ? 'text-danger' : modeWinnerId === 'crew' ? 'text-success' : 'text-fuchsia-300';
   const iWon = didIWin(modeWinnerId, allModeRoles, myId);
+  const known = !!modeWinnerId && !!allModeRoles;
+  useEffect(() => {
+    if (known) stationScore.sting(modeWinnerId === 'station_jester' ? 'jester' : iWon ? 'win' : 'lose');
+  }, [known]);
 
   return (
     <div className="w-full max-w-lg mx-auto animate-in fade-in zoom-in-95 duration-500">
@@ -37,18 +44,19 @@ export default function GameOver() {
         }`}>
           {iWon ? 'You win' : 'You lose'}
         </p>
-        <h1 className={`font-display text-4xl mb-3 ${impostorsWon ? 'text-danger' : 'text-success'}`}>
-          {modeWinnerLabel ?? 'Nobody'} win
+        <h1 className={`font-display text-4xl mb-3 ${headline}`}>
+          {modeWinnerLabel ?? 'Nobody'} {winVerb(modeWinnerLabel)}
         </h1>
         <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed mb-7">
           {modeWinnerDescription}
         </p>
 
         <div className="text-left max-w-xs mx-auto mb-7">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-ink-muted mb-2.5">The crew</p>
+          <p className="text-[10px] uppercase tracking-[0.2em] text-ink-muted mb-2.5">Who was who</p>
           <ul className="space-y-1.5">
             {Object.values(players).map(p => {
-              const wasImpostor = allModeRoles[p.id] === 'station_impostor';
+              const role = stationRole(allModeRoles[p.id]);
+              const Icon = role.side === 'impostor' ? Crosshair : role.side === 'neutral' ? Sparkles : Wrench;
               return (
                 <li key={p.id} className="flex items-center gap-3 text-sm">
                   <span className="grid w-11 shrink-0 place-items-center">
@@ -60,10 +68,11 @@ export default function GameOver() {
                     {p.name}
                   </span>
                   <span className={`ml-auto flex items-center gap-1.5 text-xs ${
-                    wasImpostor ? 'text-danger' : 'text-ink-muted'
+                    role.side === 'impostor' ? 'text-danger' : role.side === 'neutral' ? 'text-fuchsia-300' : 'text-ink-muted'
                   }`}>
-                    {wasImpostor ? <Crosshair size={12} /> : <Wrench size={12} />}
-                    {wasImpostor ? 'Impostor' : 'Crew'}
+                    <Icon size={12} />
+                    {role.name}
+                    {roleWon(modeWinnerId, role.id) && <Trophy size={12} className="text-warning" aria-label="won" />}
                   </span>
                 </li>
               );

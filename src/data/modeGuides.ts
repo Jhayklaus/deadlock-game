@@ -324,7 +324,7 @@ const deadlock: ModeGuide = {
       icon: 'users',
       title: 'A station and a problem',
       body:
-        'Everyone is aboard Meridian Station, and it is falling apart. Most of you are Crew, with repairs to finish. One or more of you are Impostors, who are here to kill the rest. Nobody else knows who.',
+        'Everyone is aboard Meridian Station, and it is falling apart. Most of you are Crew, with repairs to finish. One or more of you are Impostors, who are here to kill the rest. There may also be a loner with plans of their own. Nobody else knows who is who.',
     },
     {
       icon: 'repeat',
@@ -336,6 +336,7 @@ const deadlock: ModeGuide = {
         lines: [
           'WASD or arrows \u2014  walk',
           'E or Space     \u2014  use what is in front of you',
+          'F              \u2014  your role\u2019s own ability',
           'R              \u2014  report a body',
           'M or Tab       \u2014  map',
           'Esc            \u2014  close whatever is open',
@@ -350,15 +351,37 @@ const deadlock: ModeGuide = {
     },
     {
       icon: 'eye',
-      title: 'Crew ability: motion scan',
+      title: 'Crew, and crew with a trade',
       body:
-        'Press F to scan. For six seconds you see a blip for everyone moving nearby, even through walls and inside the vents. It never says who they are, and it takes 40 seconds to recharge.',
+        'Ordinary Crew press F to scan: six seconds of blips for everyone moving nearby, through walls and vents, never saying who. Some of the Crew have a trade instead.',
+      example: {
+        label: 'Who else might be on the crew',
+        lines: [
+          'Engineer  \u2014  hides in vents, and fixes one sabotage from anywhere',
+          'Medic     \u2014  shields one person a round, and dates a body',
+          'Tracker   \u2014  tags somebody and follows them all round',
+          'Sheriff   \u2014  one bullet a round. Shoot crew and you die instead',
+        ],
+      },
+    },
+    {
+      icon: 'users',
+      title: 'The loners',
+      body:
+        'A neutral is on nobody\u2019s side and wins alone. If one of them wins, everyone else loses, so before you throw somebody out, ask whether they wanted you to.',
+      example: {
+        label: 'Nobody\u2019s friends',
+        lines: [
+          'Jester     \u2014  wins by being voted out. F to lie down and play dead',
+          'Scavenger  \u2014  wins by eating two or three bodies before they are found',
+        ],
+      },
     },
     {
       icon: 'skull',
       title: 'Impostor abilities',
       body:
-        'Impostors see further than the crew, and can kill anyone they get close to. The body stays where it falls until somebody finds it. Vents are the quick way out: climb in, crawl to a room it connects to, climb out. Being seen doing it gives you away.',
+        'Impostors see further than the crew, and can kill anyone they get close to. The body stays where it falls until somebody finds it. Vents are the quick way out: climb in, crawl to a room it connects to, climb out. The only innocent person who can do that is an Engineer.',
       example: {
         label: 'Keys',
         lines: [
@@ -368,6 +391,12 @@ const deadlock: ModeGuide = {
           'E      \u2014  pretend to do a task',
         ],
       },
+    },
+    {
+      icon: 'moon',
+      title: 'Two worse kinds of Impostor',
+      body:
+        'A Mimic presses F to look like anyone else for fifteen seconds, name and all, so the person you saw may not be the person you saw. A Cleaner presses F by a body and it is gone, so somebody can be missing with nothing to report.',
     },
     {
       icon: 'eye',
@@ -393,14 +422,14 @@ const deadlock: ModeGuide = {
       icon: 'users',
       title: 'If you die',
       body:
-        'You become a ghost, and you are told who killed you. Ghosts walk through walls, see everything, and can talk to each other but not to the living. Finish your tasks, because they still count. A dead Impostor can still sabotage.',
+        'You become a ghost, and you are told who killed you. Ghosts walk through walls, see everything, and can talk to each other but not to the living. Crew should finish their tasks, because they still count. A dead Impostor can still sabotage.',
     },
     {
       icon: 'trophy',
       title: 'How it ends',
       tone: 'win',
       body:
-        'The Crew win by voting out every Impostor, or by finishing every task on the station. The Impostors win once there are as many of them as there are Crew, or if the reactor melts down.',
+        'The Crew win by getting rid of every Impostor, or by finishing every task on the station. The Impostors win once there are as many of them as there are of everyone else, or if the reactor melts down. A Jester or Scavenger ends the game the moment they get what they want.',
     },
     {
       icon: 'lightbulb',

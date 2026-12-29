@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '../../../lib/store';
+import { stationScore } from '../../../lib/station/score';
 import CrewPortrait from './CrewPortrait';
 
 /** Out of the airlock they go. Or nobody does. */
@@ -16,6 +17,9 @@ export default function Ejection() {
     })),
     []
   );
+  const someoneGone = !!result?.eliminatedId;
+  useEffect(() => { if (someoneGone) stationScore.sting('eject'); }, [someoneGone]);
+
   if (!result) return null;
   const gone = result.eliminatedId ? players[result.eliminatedId] : null;
 

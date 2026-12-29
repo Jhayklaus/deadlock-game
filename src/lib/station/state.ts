@@ -5,6 +5,8 @@
  * migration and for surviving its own page refresh.
  */
 import type { SabotageKind } from '../types';
+import type { StationRoleId } from '../../data/stationRoles';
+import { appetiteFor, sideOf } from '../../data/stationRoles';
 import { DEFAULT_STATION_MAP, WALL_HEIGHT } from '../../data/stationMaps';
 
 /** World units a second. */
@@ -23,9 +25,24 @@ export const REPORT_RANGE = 135;
 export const KILL_RANGE = 105;
 export const VENT_RANGE = 72;
 
-export const SCAN_SECONDS = 6;
-export const SCAN_COOLDOWN_SECONDS = 40;
+/** The Sheriff's gun carries further than a knife. */
+export const SHOT_RANGE = 210;
+/** Shielding or tagging somebody. */
+export const TOUCH_RANGE = 125;
+/** Eating or cleaning up a body. */
+export const BODY_RANGE = 100;
+
 export const SCAN_RADIUS = 760;
+
+/** An engineer is quick in the vents, not at home in them. */
+export const ENGINEER_VENT_SECONDS = 12;
+export const ENGINEER_VENT_COOLDOWN_SECONDS = 20;
+
+/** What a killer waits after hitting a shield. Long enough to be caught standing there. */
+export const SHIELD_BREAK_SECONDS = 10;
+
+/** How often a Tracker hears from the person they tagged. */
+export const TRACK_MS = 700;
 
 /** Nobody can hit the button in the first moments of a round. */
 export const BUTTON_COOLDOWN_SECONDS = 15;
@@ -41,8 +58,8 @@ export interface Pose {
   y: number;
   /** Degrees, 0 facing right, 90 facing the camera. */
   f: number;
-  /** 1 walking, 2 busy at a console. */
-  a: 0 | 1 | 2;
+  /** 1 walking, 2 busy at a console, 3 lying down pretending to be dead. */
+  a: 0 | 1 | 2 | 3;
 }
 
 export interface StationBodyState {
@@ -56,6 +73,7 @@ export interface StationBodyState {
 
 export interface StationState {
   mapId: string;
+  roles: Record<string, StationRoleId>;
   impostorIds: string[];
   /** Suit colour per player, fixed for the whole game. */
   colors: Record<string, number>;
@@ -69,8 +87,22 @@ export interface StationState {
   bodies: StationBodyState[];
   killReadyAt: Record<string, number>;
   sabotageReadyAt: Record<string, number>;
-  scanReadyAt: Record<string, number>;
-  scanUntil: Record<string, number>;
+  /** Each role's own ability. What it does is up to the role. */
+  abilityReadyAt: Record<string, number>;
+  abilityUntil: Record<string, number>;
+  /** Uses spent, bullets included. */
+  used: Record<string, number>;
+  ventReadyAt: Record<string, number>;
+  ventUntil: Record<string, number>;
+  /** Medic to the person they are protecting. */
+  shields: Record<string, string>;
+  /** Tracker to the person they tagged, and the name that person was using. */
+  tags: Record<string, { id: string; as: string }>;
+  /** Mimic to the person they look like. */
+  disguises: Record<string, string>;
+  /** Scavengers, and how many bodies they have been through. */
+  eaten: Record<string, number>;
+  appetite: number;
   buttonReadyAt: number;
   emergenciesUsed: string[];
   sabotage: { kind: SabotageKind; roomId: string | null; endsAt: number } | null;
@@ -80,6 +112,14 @@ export interface StationState {
   /** The host's time at its last tick. Every other time here is on this clock. */
   clock: number;
 }
+
+/**
+ * A disguised player is sent to everyone under this id instead of their own, so
+ * nothing on the wire says who is underneath.
+ */
+export const maskOf = (id: string): string => `as:${id}`;
+/** Whose name and suit to show for an id, mask or not. */
+export const faceOf = (id: string): string => (id.startsWith('as:') ? id.slice(3) : id);
 
 /**
  * Who wears what. Worked out from the ids alone, so the lobby can already show
@@ -93,14 +133,15 @@ export function suitsFor(playerIds: ReadonlyArray<string>): Record<string, numbe
 
 export function createStationState(
   playerIds: ReadonlyArray<string>,
-  impostorIds: ReadonlyArray<string>,
+  roles: Record<string, StationRoleId>,
   tasks: Record<string, string[]>,
   mapId: string = DEFAULT_STATION_MAP
 ): StationState {
   const colors = suitsFor(playerIds);
   return {
     mapId,
-    impostorIds: [...impostorIds],
+    roles,
+    impostorIds: playerIds.filter(id => sideOf(roles[id]) === 'impostor'),
     colors,
     pose: {},
     seq: {},
@@ -110,8 +151,16 @@ export function createStationState(
     bodies: [],
     killReadyAt: {},
     sabotageReadyAt: {},
-    scanReadyAt: {},
-    scanUntil: {},
+    abilityReadyAt: {},
+    abilityUntil: {},
+    used: {},
+    ventReadyAt: {},
+    ventUntil: {},
+    shields: {},
+    tags: {},
+    disguises: {},
+    eaten: {},
+    appetite: appetiteFor(playerIds.length),
     buttonReadyAt: 0,
     emergenciesUsed: [],
     sabotage: null,

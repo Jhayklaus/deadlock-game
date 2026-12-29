@@ -3,7 +3,7 @@ import { stationWorld } from '../../../lib/station/world';
 
 /** What a key can ask for. Movement is separate, because it is held. */
 export type StationAction =
-  | 'use' | 'report' | 'kill' | 'vent' | 'scan' | 'map' | 'chat' | 'close'
+  | 'use' | 'report' | 'kill' | 'vent' | 'ability' | 'map' | 'chat' | 'close'
   | 'lights' | 'doors' | 'reactor' | 'vent-prev' | 'vent-next';
 
 const KEYS: Record<string, StationAction> = {
@@ -11,7 +11,7 @@ const KEYS: Record<string, StationAction> = {
   KeyR: 'report',
   KeyQ: 'kill',
   KeyV: 'vent',
-  KeyF: 'scan',
+  KeyF: 'ability',
   KeyM: 'map', Tab: 'map',
   KeyT: 'chat',
   Escape: 'close',

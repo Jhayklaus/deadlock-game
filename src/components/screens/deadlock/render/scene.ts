@@ -10,10 +10,14 @@ import type { StationDoor, StationProp } from '../../../../data/stationMaps';
 import { WALL_HEIGHT } from '../../../../data/stationMaps';
 import { sightOutline } from '../../../../lib/station/geometry';
 import type { stationWorld } from '../../../../lib/station/world';
+import { faceOf } from '../../../../lib/station/state';
+import type { StationRole } from '../../../../data/stationRoles';
 import type { DeadlockView, Player } from '../../../../lib/types';
 import { consoleGlow, drawConsole, drawCore, drawProp, PROP_MARGIN } from './propArt';
+import type { Look } from './crewArt';
 import { drawBody, drawCrew, drawGhost } from './crewArt';
 import { StationTiles } from './mapArt';
+import { suitFor } from './palette';
 
 type Ctx = CanvasRenderingContext2D;
 type World = typeof stationWorld;
@@ -21,7 +25,7 @@ type World = typeof stationWorld;
 export interface SceneFacts {
   myId: string;
   alive: boolean;
-  impostor: boolean;
+  role: StationRole;
   players: Record<string, Player>;
   deadlock: DeadlockView;
   calm: boolean;
@@ -118,7 +122,7 @@ export class StationScene {
     }
 
     const hud = this.world.hud;
-    if (facts.impostor && facts.alive) {
+    if (facts.role.canVent && facts.alive) {
       const here = this.world.map.vents.find(v => v.id === (this.world.vent ?? hud.ventId));
       if (here) {
         ctx.strokeStyle = `rgba(248,113,113,${0.5 + pulse * 0.4})`;
@@ -197,28 +201,30 @@ export class StationScene {
 
     for (const a of world.actors.values()) {
       if (a.shown <= 0.01 || !visible(a.x, a.y)) continue;
-      const look = { suit: dl.colors[a.id] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
-      list.push({
-        y: a.y,
-        draw: () => at(ctx, a.x, a.y, a.shown, () => (a.ghost ? drawGhost(ctx, look) : drawCrew(ctx, look))),
-      });
+      const look = { suit: dl.colors[faceOf(a.id)] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
+      list.push({ y: a.y, draw: () => at(ctx, a.x, a.y, a.shown, () => drawPerson(ctx, look, a.ghost)) });
     }
 
     if (!world.vent && world.seq >= 0) {
       const { me } = world;
-      const look = { suit: dl.colors[facts.myId] ?? 0, face: me.face, gait: me.gait, action: me.action, time };
-      list.push({ y: me.y + 0.1, draw: () => at(ctx, me.x, me.y, 1, () => (facts.alive ? drawCrew(ctx, look) : drawGhost(ctx, look))) });
+      const look = { suit: dl.colors[dl.disguise ?? facts.myId] ?? 0, face: me.face, gait: me.gait, action: me.action, time };
+      list.push({ y: me.y + 0.1, draw: () => at(ctx, me.x, me.y, 1, () => drawPerson(ctx, look, !facts.alive)) });
     }
 
-    // Who the kill button is pointing at
-    const target = facts.impostor && facts.alive && world.hud.killId ? world.actors.get(world.hud.killId) : null;
-    if (target) {
+    // Who the buttons are pointing at
+    const aim = facts.role.ability?.aim;
+    const body = aim === 'body' ? dl.bodies.find(b => b.playerId === world.hud.aimId) : null;
+    for (const [target, colour] of [
+      [world.hud.killId ? world.actors.get(world.hud.killId) : null, 'rgba(248,80,80,0.95)'],
+      [aim === 'player' && world.hud.aimId ? world.actors.get(world.hud.aimId) : body, 'rgba(94,234,212,0.95)'],
+    ] as const) {
+      if (!target || !facts.alive) continue;
       list.push({
         y: target.y - 0.5,
         draw: () => {
-          ctx.strokeStyle = 'rgba(248,80,80,0.95)';
+          ctx.strokeStyle = colour;
           ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.ellipse(target.x, target.y + 1, 25, 11, 0, 0, 7); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(target.x, target.y + 1, body ? 44 : 25, body ? 18 : 11, 0, 0, 7); ctx.stroke();
         },
       });
     }
@@ -232,7 +238,27 @@ export class StationScene {
     for (const e of this.world.effects) {
       const k = (now - e.at) / 900;
       if (k > 1 || !(this.world.inSight(e.x, e.y))) continue;
-      if (e.kind === 'vent') {
+      if (e.kind === 'shield') {
+        ctx.strokeStyle = `rgba(110,231,255,${(1 - k) * 0.95})`;
+        ctx.fillStyle = `rgba(110,231,255,${(1 - k) * 0.18})`;
+        ctx.lineWidth = 4 - k * 2;
+        ctx.beginPath(); ctx.ellipse(e.x, e.y - 34, 34 + k * 12, 50 + k * 14, 0, 0, 7); ctx.fill(); ctx.stroke();
+      } else if (e.kind === 'morph') {
+        // A body made of static
+        for (let i = 0; i < 26; i++) {
+          const a = Math.sin(i * 91.7) * 43758.5;
+          const b = Math.sin(i * 47.3 + 1) * 12543.1;
+          const u = a - Math.floor(a);
+          const v = b - Math.floor(b);
+          ctx.fillStyle = `rgba(${i % 3 ? '216,180,254' : '248,113,113'},${(1 - k) * 0.85})`;
+          ctx.fillRect(e.x - 26 + u * 52 + (u - 0.5) * k * 50, e.y - 78 * v - k * 22, 7 * (1 - k) + 2, 3.4);
+        }
+      } else if (e.kind === 'gone') {
+        for (let i = 0; i < 8; i++) {
+          ctx.fillStyle = `rgba(148,163,184,${(1 - k) * 0.5})`;
+          ctx.beginPath(); ctx.arc(e.x + Math.cos(i * 0.8) * (18 + k * 34), e.y - 8 - k * 26 + Math.sin(i * 0.8) * 10, 8 + k * 7, 0, 7); ctx.fill();
+        }
+      } else if (e.kind === 'vent') {
         ctx.strokeStyle = `rgba(200,220,235,${(1 - k) * 0.8})`;
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.ellipse(e.x, e.y, 24 + k * 50, 13 + k * 26, 0, 0, 7); ctx.stroke();
@@ -242,6 +268,10 @@ export class StationScene {
           ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * k * 46, e.y - k * 30 + Math.sin(a) * k * 18, 6 + k * 7, 0, 7); ctx.fill();
         }
       } else {
+        if (e.kind === 'shot' && k < 0.18) {
+          ctx.fillStyle = 'rgba(255,244,200,0.85)';
+          ctx.beginPath(); ctx.arc(e.x, e.y - 34, 42 * (1 - k * 4), 0, 7); ctx.fill();
+        }
         for (let i = 0; i < 9; i++) {
           const a = i * 0.7 + 0.3;
           ctx.fillStyle = `rgba(200,30,42,${1 - k})`;
@@ -260,7 +290,7 @@ export class StationScene {
     const h = Math.ceil(H / 2);
     if (fog.width !== w || fog.height !== h) { fog.width = w; fog.height = h; }
     const f = fog.getContext('2d')!;
-    const blackout = facts.deadlock.sabotage?.kind === 'lights' && !facts.impostor;
+    const blackout = facts.deadlock.sabotage?.kind === 'lights' && facts.role.side !== 'impostor';
 
     f.setTransform(1, 0, 0, 1, 0, 0);
     f.globalCompositeOperation = 'source-over';
@@ -310,7 +340,7 @@ export class StationScene {
   private drawScan(ctx: Ctx, facts: SceneFacts) {
     const now = Date.now();
     const { me } = this.world;
-    if (facts.deadlock.scanUntil > now) {
+    if (facts.role.ability?.id === 'scan' && facts.deadlock.abilityUntil > now) {
       const k = (now % 1200) / 1200;
       ctx.strokeStyle = `rgba(94,234,212,${(1 - k) * 0.5})`;
       ctx.lineWidth = 3;
@@ -324,6 +354,16 @@ export class StationScene {
       ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(b.x, b.y - 24, 9 + k * 24, 0, 7); ctx.stroke();
     }
+    // A tag shows through everything, including the dark.
+    const { track } = this.world;
+    if (track) {
+      const k = (now % 900) / 900;
+      ctx.strokeStyle = tagColour(facts);
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 1 - k;
+      ctx.beginPath(); ctx.ellipse(track.x, track.y, 14 + k * 26, 7 + k * 13, 0, 0, 7); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 
   private drawNames(ctx: Ctx, facts: SceneFacts, scale: number, dpr: number) {
@@ -335,7 +375,7 @@ export class StationScene {
     ctx.lineJoin = 'round';
     ctx.lineWidth = (3.6 * dpr) / scale;
     const label = (id: string, x: number, y: number, alpha: number, colour: string) => {
-      const name = facts.players[id]?.name;
+      const name = facts.players[faceOf(id)]?.name;
       if (!name || alpha <= 0.02) return;
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = 'rgba(3,8,12,0.85)';
@@ -345,23 +385,35 @@ export class StationScene {
       ctx.globalAlpha = 1;
     };
     for (const a of world.actors.values()) {
+      // Corpses do not wear name tags, so somebody playing dead must not either.
+      if (a.action === 3 && facts.alive) continue;
       const mate = facts.deadlock.teammates.includes(a.id);
       label(a.id, a.x, a.y - 86, a.shown * (a.ghost ? 0.7 : 1), mate ? '#ff8080' : '#eef6f4');
     }
-    if (!world.vent && world.seq >= 0) label(facts.myId, world.me.x, world.me.y - 86, 1, facts.impostor ? '#ff8080' : '#a7f3d0');
+    if (!world.vent && world.seq >= 0) {
+      label(facts.deadlock.disguise ?? facts.myId, world.me.x, world.me.y - (world.lying ? 40 : 86), 1, SIDE_COLOURS[facts.role.side]);
+    }
   }
 
   /** Pointers at the edge of the screen for things you are needed at. */
   private drawArrows(
     ctx: Ctx, facts: SceneFacts, scale: number, left: number, top: number, W: number, H: number, dpr: number, time: number
   ) {
-    if (facts.impostor && facts.alive) return;
     const cx = (this.world.me.x - left) * scale;
     const cy = (this.world.me.y - 24 - top) * scale;
-    const targets = this.world.targets();
-    for (const { console: c, urgent } of targets) {
-      const x = (c.x - left) * scale;
-      const y = (c.y - top) * scale;
+    const { role, deadlock: dl } = facts;
+    const targets: Array<{ x: number; y: number; urgent: boolean; colour: string }> = [];
+    for (const { console: c, urgent } of this.world.targets()) {
+      // Nobody needs leading to a job they are only pretending to do.
+      if (urgent || role.side === 'crew') targets.push({ x: c.x, y: c.y, urgent, colour: urgent ? '#f87171' : 'rgba(251,191,36,0.75)' });
+    }
+    if (role.ability?.id === 'eat' && facts.alive) {
+      for (const b of dl.bodies) targets.push({ x: b.x, y: b.y, urgent: true, colour: '#e879f9' });
+    }
+    if (this.world.track) targets.push({ ...this.world.track, urgent: true, colour: tagColour(facts) });
+    for (const { x: wx, y: wy, urgent, colour } of targets) {
+      const x = (wx - left) * scale;
+      const y = (wy - top) * scale;
       const inset = 60 * dpr;
       if (x > inset && x < W - inset && y > inset && y < H - inset) continue;
       const a = Math.atan2(y - cy, x - cx);
@@ -375,7 +427,7 @@ export class StationScene {
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(a);
-      ctx.fillStyle = urgent ? '#f87171' : 'rgba(251,191,36,0.75)';
+      ctx.fillStyle = colour;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.lineWidth = 2 * dpr;
       ctx.beginPath();
@@ -397,6 +449,18 @@ export class StationScene {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   }
+}
+
+const SIDE_COLOURS = { crew: '#a7f3d0', neutral: '#f0abfc', impostor: '#ff8080' } as const;
+
+function tagColour(facts: SceneFacts): string {
+  return suitFor(facts.deadlock.colors[facts.deadlock.tagged ?? ''] ?? 0).light;
+}
+
+function drawPerson(ctx: Ctx, look: Look, ghost: boolean) {
+  if (ghost) drawGhost(ctx, look);
+  else if (look.action === 3) drawBody(ctx, look.suit, look.time);
+  else drawCrew(ctx, look);
 }
 
 function at(ctx: Ctx, x: number, y: number, alpha: number, draw: () => void) {

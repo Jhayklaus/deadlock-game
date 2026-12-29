@@ -3,6 +3,7 @@ import { generateAIResponse } from './ai';
 import { ROLE_DEFINITIONS } from './roleData';
 import { briefingBlock, secretBrief, rolePlayBlock } from './botContext';
 import type { GameModeId } from './types';
+import { sideOf, stationRole } from '../data/stationRoles';
 
 const ROLE_GUIDE = ROLE_DEFINITIONS.map(r => 
   `- ${r.name}: ${r.description} (${r.details.join(' ')})`
@@ -217,10 +218,12 @@ export async function getBotDayVote(
     roleContext = 'You are a COMMON player. You know the common word. Vote for anyone who gives clues that don\'t match the word.';
   } else if (modeRole === 'frequency_spy') {
     roleContext = 'You are the FREQUENCY SPY. Your number differs from the group. Vote to deflect suspicion — pick someone whose clues seem slightly off.';
-  } else if (modeRole === 'station_impostor') {
+  } else if (gameMode === 'deadlock' && sideOf(modeRole) === 'impostor') {
     roleContext = 'You are an IMPOSTOR on the station. Vote for a crew member the table already suspects. Never vote for a fellow impostor. If nobody is under suspicion, SKIP rather than draw attention.';
-  } else if (modeRole === 'station_crew') {
-    roleContext = 'You are CREW. Vote on what you SAW: anyone you watched kill or vent, then whoever was last with the victim or near the body, then whoever\'s story does not match your notes. If you have none of that, SKIP. Voting out crew helps the impostors.';
+  } else if (modeRole === 'station_jester') {
+    roleContext = 'You are the JESTER. You want the votes on YOU, so vote for somebody nobody else suspects, or SKIP. Never help the table agree on anyone else.';
+  } else if (gameMode === 'deadlock') {
+    roleContext = `${sideOf(modeRole) === 'crew' ? 'You are on the CREW\'s side.' : 'You are playing for yourself, and must pass for crew.'} Vote on what you SAW: anyone you watched kill, change shape or vent, then whoever was last with the victim or near the body, then whoever\'s story does not match your notes. If you have none of that, SKIP. Voting out crew helps the impostors. Someone who seems to WANT the votes may be a Jester, who wins if voted out.`;
   } else if (modeRole === 'frequency_civilian') {
     roleContext = 'You are a FREQUENCY CIVILIAN. Your number is close to the group. Vote for the player whose clues seem most off-frequency.';
   }
@@ -390,7 +393,7 @@ export async function getBotChat(
       } else if (gameMode === 'frequency_spy') {
         roleInstruction = `The game is over. ${effectiveRole === 'frequency_spy' ? "You were the FREQUENCY SPY — your number was off from the group." : "You were a FREQUENCY CIVILIAN — you had the group's number."} React accordingly.`;
       } else if (gameMode === 'deadlock') {
-        roleInstruction = `The game is over. ${effectiveRole === 'station_impostor' ? "You were an IMPOSTOR — you were killing all along." : "You were CREW — you were running tasks."} React accordingly.`;
+        roleInstruction = `The game is over. You were the ${stationRole(effectiveRole).name}. It is no longer a secret, so say so. React accordingly.`;
       }
     } else if (gameMode === 'word_impostor') {
       if (effectiveRole === 'impostor') {
@@ -420,17 +423,21 @@ export async function getBotChat(
         terminologyNote = "Use terms like 'frequency', 'spectrum', 'signal', 'number clue'.";
       }
     } else if (gameMode === 'deadlock') {
-      if (effectiveRole === 'station_impostor') {
+      terminologyNote = "room and hall names, consoles, sabotage, body, meeting, vent, scan, and the role names";
+      if (effectiveRole === 'station_jester') {
+        roleInstruction = "You are the JESTER on the station. You win only if this meeting votes you out. Be a " +
+          "little suspicious: vague about where you were, slow to answer, defensive for no reason. " +
+          "Never ask for votes and never mention the word Jester about yourself.";
+      } else if (sideOf(effectiveRole) === 'impostor') {
         roleInstruction = "You are an IMPOSTOR on the station. You kill quietly, use the vents and " +
           "sabotage. In this meeting, stick to the story in your notes, and push suspicion onto " +
           "someone who cannot prove where they were. Never admit to being where you killed.";
-        terminologyNote = "room and hall names, consoles, sabotage, body, meeting, vent, scan";
       } else {
-        roleInstruction = "You are CREW on the station. Your notes are what you personally saw this " +
+        roleInstruction = (sideOf(effectiveRole) === 'crew' ? "You are on the CREW's side. " : "Pass for ordinary crew. ") +
+          "Your notes are what you personally saw this " +
           "round. If you saw a kill or someone use a vent, say it first and name them. Otherwise say " +
           "where you were, who you passed and who was last with the victim, and point out any claim " +
           "that does not match your notes. Never invent a sighting.";
-        terminologyNote = "room and hall names, consoles, sabotage, body, meeting, vent, scan";
       }
     } else {
       // Classic mafia. Every role gets its own guidance — telling a Detective

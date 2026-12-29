@@ -4,9 +4,11 @@ import { Siren } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
+import { stationScore } from '../../../lib/station/score';
 import { stationWorld } from '../../../lib/station/world';
 import type { Hud as HudFacts } from '../../../lib/station/world';
 import { getConsole } from '../../../data/stationMaps';
+import { stationRole } from '../../../data/stationRoles';
 import type { SabotageKind } from '../../../lib/types';
 import DeadChat from '../../DeadChat';
 import { StationScene } from './render/scene';
@@ -15,6 +17,7 @@ import StationMapView from './StationMapView';
 import StationTask from './StationTask';
 import TouchStick from './TouchStick';
 import DeathCard from './DeathCard';
+import FacePicker from './FacePicker';
 import { useNow } from './useNow';
 import { useStationControls } from './useStationControls';
 import type { StationAction } from './useStationControls';
@@ -23,6 +26,7 @@ type Panel =
   | { kind: 'console'; use: 'task' | 'fake' | 'repair'; id: string }
   | { kind: 'button' }
   | { kind: 'map' }
+  | { kind: 'faces' }
   | { kind: 'chat' }
   | null;
 
@@ -34,11 +38,12 @@ type Panel =
  * only re-renders when one of them would change.
  */
 export default function Station() {
-  const { alive, impostor, sabotageKind } = useGameStore(state => ({
+  const { alive, roleId, sabotageKind } = useGameStore(state => ({
     alive: !!state.players[state.myId]?.isAlive,
-    impostor: state.myModeRoleId === 'station_impostor',
+    roleId: state.myModeRoleId,
     sabotageKind: state.deadlock.sabotage?.kind ?? null,
   }));
+  const role = stationRole(roleId);
   const [panel, setPanel] = useState<Panel>(null);
   const [touch] = useState(() => window.matchMedia?.('(pointer: coarse)').matches ?? false);
   const [died, setDied] = useState(false);
@@ -64,7 +69,8 @@ export default function Station() {
     if (wasAlive.current && !alive) {
       setPanel(null);
       setDied(true);
-      soundManager.playDeath();
+      soundManager.playKillSound();
+      stationScore.sting('death');
     }
     wasAlive.current = alive;
   }, [alive]);
@@ -81,7 +87,7 @@ export default function Station() {
     const hud: HudFacts = stationWorld.hud;
     const { deadlock, players, myId, myModeRoleId } = useGameStore.getState();
     const living = !!players[myId]?.isAlive;
-    const bad = myModeRoleId === 'station_impostor';
+    const mine = stationRole(myModeRoleId);
     const now = Date.now();
 
     switch (action) {
@@ -94,7 +100,7 @@ export default function Station() {
         if (hud.reportId) networkManager.sendDeadlockMeeting(hud.reportId);
         return;
       case 'kill':
-        if (hud.killId && deadlock.killReadyAt <= now) networkManager.sendDeadlockKill(hud.killId);
+        if (hud.killId && deadlock.killReadyAt <= now && deadlock.abilityLeft !== 0) networkManager.sendDeadlockKill(hud.killId);
         return;
       case 'vent':
         if (stationWorld.vent) networkManager.sendDeadlockVent(null);
@@ -107,16 +113,30 @@ export default function Station() {
         if (to) networkManager.sendDeadlockVent(to);
         return;
       }
-      case 'scan':
-        if (living && !bad && deadlock.scanReadyAt <= now) {
-          soundManager.playScan();
-          networkManager.sendDeadlockScan();
+      case 'ability':
+        if (!living || !mine.ability || deadlock.abilityReadyAt > now || deadlock.abilityLeft === 0) return;
+        switch (mine.ability.id) {
+          case 'scan':
+            soundManager.playScan();
+            networkManager.sendDeadlockAbility();
+            return;
+          case 'playdead':
+            stationWorld.lying = !stationWorld.lying && !stationWorld.busy;
+            return;
+          case 'disguise':
+            setPanel(p => (p?.kind === 'faces' ? null : p?.kind === 'console' ? p : { kind: 'faces' }));
+            return;
+          case 'override':
+            if (deadlock.sabotage) networkManager.sendDeadlockAbility();
+            return;
+          default:
+            if (hud.aimId) networkManager.sendDeadlockAbility(hud.aimId);
         }
         return;
       case 'lights':
       case 'doors':
       case 'reactor':
-        if (bad && !deadlock.sabotage && deadlock.sabotageReadyAt <= now) {
+        if (mine.side === 'impostor' && !deadlock.sabotage && deadlock.sabotageReadyAt <= now) {
           networkManager.sendDeadlockSabotage(action as SabotageKind);
         }
         return;
@@ -133,7 +153,7 @@ export default function Station() {
   }, []);
 
   // The map and the ghosts' chat can stay open while you walk.
-  useStationControls(act, panel?.kind === 'console' || panel?.kind === 'button');
+  useStationControls(act, panel?.kind === 'console' || panel?.kind === 'button' || panel?.kind === 'faces');
 
   const unread = useUnreadGhostChat(panel?.kind === 'chat');
   const console_ = panel?.kind === 'console' ? getConsole(panel.id, stationWorld.map) : null;
@@ -142,11 +162,12 @@ export default function Station() {
     <div data-theme="deadlock" className="fixed inset-0 z-40 select-none overflow-hidden bg-[#04070c] font-sans text-ink">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label="The station, seen from above and behind your character" />
       {touch && <TouchStick />}
-      <Hud impostor={impostor} alive={alive} touch={touch} unread={unread} onAction={act} />
+      <Hud role={role} alive={alive} touch={touch} unread={unread} onAction={act} />
       {!touch && <WalkingHint />}
 
-      {panel?.kind === 'map' && <StationMapView impostor={impostor} onClose={close} />}
+      {panel?.kind === 'map' && <StationMapView role={role} onClose={close} />}
       {panel?.kind === 'button' && <EmergencyPanel onClose={close} />}
+      {panel?.kind === 'faces' && <FacePicker onClose={close} />}
       {panel?.kind === 'console' && console_ && (
         <StationTask
           key={panel.id}
@@ -206,8 +227,8 @@ function useStationView(canvasRef: React.RefObject<HTMLCanvasElement>) {
       }
       for (const e of stationWorld.effects) {
         if (e.at <= heard || !(stationWorld.inSight(e.x, e.y) || !alive)) continue;
-        if (e.kind === 'vent') soundManager.playVent();
-        else if (alive) soundManager.playKillSound();
+        if (e.kind === 'kill') { if (alive) soundManager.playKillSound(); }
+        else soundManager.playStationEffect(e.kind);
       }
       heard = Math.max(heard, ...stationWorld.effects.map(e => e.at));
 
@@ -222,7 +243,7 @@ function useStationView(canvasRef: React.RefObject<HTMLCanvasElement>) {
       scene.draw(ctx, w, h, dpr, dt, now / 1000, {
         myId: state.myId,
         alive,
-        impostor: state.myModeRoleId === 'station_impostor',
+        role: stationRole(state.myModeRoleId),
         players: state.players,
         deadlock: state.deadlock,
         calm: !!calm?.matches,
@@ -246,10 +267,6 @@ function useStationSounds(sabotage: SabotageKind | null) {
     if (sabotage === 'lights') soundManager.playPowerDown();
     if (sabotage === 'doors') soundManager.playDoor();
     if (!sabotage && was) (was === 'doors' ? soundManager.playDoor() : soundManager.playRestored());
-    if (sabotage !== 'reactor') return;
-    soundManager.playAlarm();
-    const t = setInterval(() => soundManager.playAlarm(), 950);
-    return () => clearInterval(t);
   }, [sabotage]);
 }
 

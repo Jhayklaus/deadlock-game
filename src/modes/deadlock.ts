@@ -7,8 +7,8 @@
  *
  * Meetings reuse the existing discussion and voting phases, so the whole
  * social-deduction engine is shared with the other modes. Everything that
- * happens between meetings lives in `lib/station/`; this file only deals the
- * roles and decides who has won.
+ * happens between meetings lives in `lib/station/`, and what each role is lives
+ * in `data/stationRoles.ts`; this file deals them out and decides who has won.
  *
  * Phase flow:
  *   role_assignment → roaming → (meeting: day_discussion → voting →
@@ -25,6 +25,8 @@ import type {
   WinResult,
 } from '../lib/types';
 import { assignTasks } from '../data/stationMaps';
+import type { StationRoleId } from '../data/stationRoles';
+import { dealStationRoles, sideOf } from '../data/stationRoles';
 import { createStationState } from '../lib/station/state';
 
 const PHASES: ReadonlyArray<GamePhase> = [
@@ -75,19 +77,13 @@ export const deadlockMode: GameModeDefinition = {
 
   distributeRoles(playerIds, settings): Record<PlayerId, ModeRoleId> {
     const impostorCount = resolveImpostorCount(playerIds.length, settings?.deadlockImpostors);
-    const shuffled = [...playerIds].sort(() => Math.random() - 0.5);
-
-    const roles: Record<PlayerId, ModeRoleId> = {};
-    shuffled.forEach((id, i) => {
-      roles[id] = i < impostorCount ? 'station_impostor' : 'station_crew';
-    });
-    return roles;
+    return dealStationRoles(playerIds, impostorCount, settings?.deadlockRoles);
   },
 
   buildGameStartData(playerIds, roles, settings) {
-    const impostorIds = Object.entries(roles)
-      .filter(([, r]) => r === 'station_impostor')
-      .map(([id]) => id);
+    const stationRoles = roles as Record<PlayerId, StationRoleId>;
+    const impostorIds = playerIds.filter(id => sideOf(roles[id]) === 'impostor');
+    const crewIds = playerIds.filter(id => sideOf(roles[id]) === 'crew');
 
     const tasksPerCrew = Math.max(1, settings?.deadlockTasks ?? TASKS_PER_CREW);
 
@@ -95,10 +91,10 @@ export const deadlockMode: GameModeDefinition = {
     const taskAssignments: Record<PlayerId, string[]> = {};
 
     for (const id of playerIds) {
-      // Impostors sabotage rather than work. They still see a list, because
-      // "what are your tasks?" is the first question asked in any meeting and
-      // an impostor with no answer is caught for free — but it is labelled as
-      // cover and the host will not accept any of it.
+      // Only the crew work. Everyone else still sees a list, because "what are
+      // your tasks?" is the first question asked in any meeting and someone
+      // with no answer is caught for free — but it is labelled as cover and the
+      // host will not accept any of it.
       const tasks = assignTasks(tasksPerCrew);
       taskAssignments[id] = tasks;
 
@@ -113,12 +109,10 @@ export const deadlockMode: GameModeDefinition = {
       };
     }
 
-    const crewIds = playerIds.filter(id => !impostorIds.includes(id));
-
     const hostPrivateState: HostPrivateState = {
       impostorIds,
       // The live station, as one string: HostPrivateState holds no nested data.
-      stationJson: JSON.stringify(createStationState(playerIds, impostorIds, taskAssignments)),
+      stationJson: JSON.stringify(createStationState(playerIds, stationRoles, taskAssignments)),
       tasksTotal: crewIds.length * tasksPerCrew,
       tasksCompleted: 0,
       round: 1,
@@ -165,7 +159,24 @@ export const deadlockMode: GameModeDefinition = {
 
     const alive = Object.values(players).filter(p => p.isAlive);
     const aliveImpostors = alive.filter(p => impostorIds.includes(p.id)).length;
-    const aliveCrew = alive.length - aliveImpostors;
+    const aliveOthers = alive.length - aliveImpostors;
+    const name = (id: unknown) => players[String(id)]?.name ?? 'Somebody';
+
+    // The loners come first: they only ever win at the moment it happens.
+    if (hostPrivateState.jesterOut) {
+      return {
+        winnerId: 'station_jester',
+        winnerLabel: 'The Jester',
+        description: `${name(hostPrivateState.jesterOut)} wanted to be thrown out, and you did it for them.`,
+      };
+    }
+    if (hostPrivateState.scavengerFed) {
+      return {
+        winnerId: 'station_scavenger',
+        winnerLabel: 'The Scavenger',
+        description: `${name(hostPrivateState.scavengerFed)} has been eating the evidence. All of it.`,
+      };
+    }
 
     // The crew can win without ever catching anyone, just by finishing the job.
     const tasksTotal = Number(hostPrivateState.tasksTotal ?? 0);
@@ -182,15 +193,15 @@ export const deadlockMode: GameModeDefinition = {
       return {
         winnerId: 'crew',
         winnerLabel: 'The Crew',
-        description: 'Every impostor was found and thrown out.',
+        description: 'There are no impostors left alive.',
       };
     }
 
-    if (aliveImpostors >= aliveCrew) {
+    if (aliveImpostors >= aliveOthers) {
       return {
         winnerId: 'impostor',
         winnerLabel: 'The Impostors',
-        description: 'The impostors outnumber the crew. The station is lost.',
+        description: 'There are too few left to stop them. The station is lost.',
       };
     }
 

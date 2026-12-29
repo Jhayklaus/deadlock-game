@@ -7,21 +7,24 @@
  * at, or finish a task it was never given, because none of those are taken on
  * its word.
  */
-import type { GameSettings, NetworkMessage, Player, SabotageKind } from '../types';
+import type { GameSettings, NetworkMessage, Player, SabotageKind, StationEffect } from '../types';
 import {
   KILL_COOLDOWN_SECONDS, SABOTAGE_COOLDOWN_SECONDS, SABOTAGE_DURATIONS,
 } from '../../modes/deadlock';
 import type { StationDoor, StationMap } from '../../data/stationMaps';
 import { getConsole, getStationMap, getStationRoom } from '../../data/stationMaps';
+import type { StationRole } from '../../data/stationRoles';
+import { stationRole } from '../../data/stationRoles';
 import type { StationGeometry } from './geometry';
 import { canSee, canStand, canWalkStraight, getGeometry, placeAt, shutDoors } from './geometry';
 import { walkDistance } from './nav';
 import { StationBots } from './bots';
-import type { StationState } from './state';
+import type { Pose, StationState } from './state';
 import {
-  BUTTON_COOLDOWN_SECONDS, BUTTON_RANGE, CREW_SIGHT, DARK_SIGHT, GHOST_SPEED, IMPOSTOR_SIGHT,
-  KILL_RANGE, REPORT_RANGE, SCAN_COOLDOWN_SECONDS, SCAN_RADIUS, SCAN_SECONDS, TICK_HZ,
-  USE_RANGE, VENT_RANGE, WALK_SPEED,
+  BODY_RANGE, BUTTON_COOLDOWN_SECONDS, BUTTON_RANGE, createStationState, CREW_SIGHT, DARK_SIGHT,
+  ENGINEER_VENT_COOLDOWN_SECONDS, ENGINEER_VENT_SECONDS, faceOf, GHOST_SPEED, IMPOSTOR_SIGHT,
+  KILL_RANGE, maskOf, REPORT_RANGE, SCAN_RADIUS, SHIELD_BREAK_SECONDS, SHOT_RANGE, TICK_HZ,
+  TOUCH_RANGE, TRACK_MS, USE_RANGE, VENT_RANGE, WALK_SPEED,
 } from './state';
 import { startTicker } from './ticker';
 
@@ -35,11 +38,13 @@ export interface StationPort {
   toAll(message: NetworkMessage): void;
   /** To one player. Bots are ignored. */
   toOne(playerId: string, message: NetworkMessage): void;
-  /** Marks a player dead and tells them who did it. */
-  killed(targetId: string, killerId: string): void;
+  /** Marks a player dead and tells them why, and who did it if anyone did. */
+  killed(targetId: string, killerId: string | null, reason?: string): void;
   meeting(callerId: string, bodyId: string | null, placeName: string): void;
   /** Publishes the task counts and ends the game if somebody has won. */
-  settle(counts: { tasksCompleted: number; tasksTotal: number; reactorBlown?: boolean }): boolean;
+  settle(counts: {
+    tasksCompleted: number; tasksTotal: number; reactorBlown?: boolean; scavengerFed?: string;
+  }): boolean;
   announce(text: string): void;
   remember(botId: string, text: string): void;
 }
@@ -65,6 +70,7 @@ export class StationHost {
   private stride: Record<string, { left: number; at: number }> = {};
   private movedAt: Record<string, number> = {};
   private nextPing: Record<string, number> = {};
+  private nextTrack: Record<string, number> = {};
   /** When each dead bot finishes its next task. */
   private ghostWork: Record<string, number> = {};
   /** When each missing player was first noticed gone. */
@@ -78,12 +84,18 @@ export class StationHost {
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   load(state: StationState) {
-    this.state = state;
+    // A copy saved by an older version of the game may be missing whole fields.
+    this.state = { ...createStationState([], {}, {}), ...state };
+    if (!state.roles) {
+      this.state.roles = Object.fromEntries(Object.keys(state.tasks).map(id =>
+        [id, state.impostorIds.includes(id) ? 'station_impostor' : 'station_crew']));
+    }
     this.map = getStationMap(state.mapId);
     this.geo = getGeometry(this.map);
     this.stride = {};
     this.movedAt = {};
     this.nextPing = {};
+    this.nextTrack = {};
     this.ghostWork = {};
     this.awaySince = {};
     this.lastCounts = '';
@@ -109,7 +121,10 @@ export class StationHost {
     s.unreported = [];
     s.vent = {};
     s.sabotage = null;
-    s.scanUntil = {};
+    this.dropAbilities(s);
+    for (const id of Object.keys(s.used)) {
+      if (this.roleOf(id).ability?.uses?.per !== 'game') s.used[id] = 0;
+    }
 
     // The seats are dealt fresh each round, so nobody learns the order.
     const everyone = Object.keys(players).sort(() => Math.random() - 0.5);
@@ -127,12 +142,25 @@ export class StationHost {
       s.killReadyAt[id] = now + (first ? Math.min(killWait, 15) : killWait) * 1000;
       s.sabotageReadyAt[id] = Math.max(s.sabotageReadyAt[id] ?? 0, now + 12_000);
     }
+    for (const id of everyone) {
+      if (this.roleOf(id).id === 'station_sheriff') s.killReadyAt[id] = now + 20_000;
+    }
     s.buttonReadyAt = now + BUTTON_COOLDOWN_SECONDS * 1000;
 
     this.bots.beginRound();
     this.publish();
     this.publishPrivate();
     this.run();
+  }
+
+  /** Everything that ends with the round, or with a meeting. */
+  private dropAbilities(s: StationState) {
+    s.vent = {};
+    s.ventUntil = {};
+    s.abilityUntil = {};
+    s.shields = {};
+    s.tags = {};
+    s.disguises = {};
   }
 
   /**
@@ -169,7 +197,8 @@ export class StationHost {
     const gap = s.clock ? now - s.clock : 0;
     s.clock = now;
     if (gap === 0) return;
-    for (const times of [s.killReadyAt, s.sabotageReadyAt, s.scanReadyAt, s.scanUntil]) {
+    const timers = [s.killReadyAt, s.sabotageReadyAt, s.abilityReadyAt, s.abilityUntil, s.ventReadyAt, s.ventUntil];
+    for (const times of timers) {
       for (const id of Object.keys(times)) times[id] += gap;
     }
     s.buttonReadyAt += gap;
@@ -192,6 +221,34 @@ export class StationHost {
 
   isImpostor(id: string): boolean {
     return !!this.state?.impostorIds.includes(id);
+  }
+
+  roleOf(id: string): StationRole {
+    return stationRole(this.state?.roles[id]);
+  }
+
+  /** Whether a player's tasks are real. */
+  works(id: string): boolean {
+    return this.roleOf(id).side === 'crew';
+  }
+
+  /** Who somebody appears to be. */
+  faceOf(id: string): string {
+    return this.state?.disguises[id] ?? id;
+  }
+
+  /** Who is really behind an id a client has sent. */
+  private unmask(shown: string): string {
+    const face = faceOf(shown);
+    if (face === shown) return shown;
+    const disguises = this.state?.disguises ?? {};
+    return Object.keys(disguises).find(id => disguises[id] === face) ?? face;
+  }
+
+  usesLeft(id: string): number | null {
+    const role = this.roleOf(id);
+    const most = role.id === 'station_sheriff' ? 1 : role.ability?.uses?.count;
+    return most === undefined ? null : Math.max(0, most - (this.state?.used[id] ?? 0));
   }
 
   isAlive(id: string): boolean {
@@ -249,7 +306,7 @@ export class StationHost {
     let tasksCompleted = 0;
     let tasksTotal = 0;
     for (const [id, list] of Object.entries(s.tasks)) {
-      if (s.impostorIds.includes(id)) continue;
+      if (!this.works(id)) continue;
       const finished = s.done[id]?.length ?? 0;
       tasksCompleted += finished;
       const p = players[id];
@@ -285,6 +342,7 @@ export class StationHost {
     const now = Date.now();
     const pose = s.pose[id];
     const left = (t: number | undefined) => Math.max(0, (t ?? 0) - now);
+    const mates = s.impostorIds.includes(id) ? s.impostorIds.filter(i => i !== id) : [];
     return {
       seq: s.seq[id] ?? 0,
       x: Math.round(pose?.x ?? this.map.button[0]),
@@ -292,11 +350,18 @@ export class StationHost {
       vent: s.vent[id] ?? null,
       tasks: s.tasks[id] ?? [],
       done: s.done[id] ?? [],
-      teammates: s.impostorIds.includes(id) ? s.impostorIds.filter(i => i !== id) : [],
+      teammates: [...mates, ...mates.filter(i => s.disguises[i]).map(i => maskOf(s.disguises[i]))],
       killIn: left(s.killReadyAt[id]),
       sabotageIn: left(s.sabotageReadyAt[id]),
-      scanIn: left(s.scanReadyAt[id]),
-      scanFor: left(s.scanUntil[id]),
+      abilityIn: left(s.abilityReadyAt[id]),
+      abilityFor: left(s.abilityUntil[id]),
+      abilityLeft: this.usesLeft(id),
+      ventIn: left(s.ventReadyAt[id]),
+      ventFor: left(s.ventUntil[id]),
+      disguise: s.disguises[id] ?? null,
+      tagged: s.tags[id]?.as ?? null,
+      eaten: s.eaten[id] ?? 0,
+      appetite: s.appetite,
       buttonIn: left(s.buttonReadyAt),
       emergencyUsed: s.emergenciesUsed.includes(id),
     };
@@ -316,11 +381,25 @@ export class StationHost {
     for (const p of Object.values(this.port.players())) if (!p.isBot) this.tell(p.id);
   }
 
-  private effect(kind: 'vent' | 'kill', x: number, y: number) {
-    this.port.toAll({
-      type: 'DL_FX', senderId: this.port.me(),
-      payload: { kind, x: Math.round(x), y: Math.round(y) },
-    });
+  /** Shows something happening to whoever could see it, or to just the people named. */
+  private effect(kind: StationEffect, x: number, y: number, only?: ReadonlyArray<string>) {
+    for (const p of Object.values(this.port.players())) {
+      if (p.isBot || (only ? !only.includes(p.id) : p.isAlive && !this.sees(p.id, x, y))) continue;
+      this.port.toOne(p.id, {
+        type: 'DL_FX', senderId: this.port.me(),
+        payload: { kind, x: Math.round(x), y: Math.round(y) },
+      });
+    }
+  }
+
+  /** Something one player gets to know and nobody else does. */
+  private whisper(id: string, text: string) {
+    this.port.toOne(id, { type: 'DL_NOTE', senderId: this.port.me(), payload: { text } });
+    if (this.port.players()[id]?.isBot) this.port.remember(id, text);
+  }
+
+  private nameOf(id: string): string {
+    return this.port.players()[id]?.name ?? 'Someone';
   }
 
   // ── The clock ─────────────────────────────────────────────────────────────
@@ -346,7 +425,7 @@ export class StationHost {
     }
     if (this.ghostBotWork(now)) return;
     if (this.tickNo % TICK_HZ === 0 && this.recount()) return;
-    this.pingScans(now);
+    this.runAbilities(now);
 
     const players = this.port.players();
     const living: Array<[string, number, number, number, number]> = [];
@@ -354,7 +433,8 @@ export class StationHost {
     for (const [id, p] of Object.entries(s.pose)) {
       const player = players[id];
       if (!player) continue;
-      const row: [string, number, number, number, number] = [id, Math.round(p.x), Math.round(p.y), p.f, p.a];
+      const shown = s.disguises[id] && player.isAlive ? maskOf(s.disguises[id]) : id;
+      const row: [string, number, number, number, number] = [shown, Math.round(p.x), Math.round(p.y), p.f, p.a];
       if (!player.isAlive) {
         if (!player.isBot) dead.push(row);
       } else if (!s.vent[id]) {
@@ -388,7 +468,7 @@ export class StationHost {
   private ghostBotWork(now: number): boolean {
     const s = this.state!;
     for (const p of Object.values(this.port.players())) {
-      if (!p.isBot || p.isAlive || s.impostorIds.includes(p.id)) continue;
+      if (!p.isBot || p.isAlive || !this.works(p.id)) continue;
       const next = (s.tasks[p.id] ?? []).find(t => !(s.done[p.id] ?? []).includes(t));
       if (!next) continue;
       this.ghostWork[p.id] ??= now + 18_000 + Math.random() * 14_000;
@@ -399,24 +479,54 @@ export class StationHost {
     return false;
   }
 
-  private pingScans(now: number) {
+  /** Everything that carries on by itself once somebody has started it. */
+  private runAbilities(now: number) {
     const s = this.state!;
-    for (const [id, until] of Object.entries(s.scanUntil)) {
-      if (until <= now) { delete s.scanUntil[id]; continue; }
-      if (now < (this.nextPing[id] ?? 0)) continue;
-      this.nextPing[id] = now + 600;
-      const me = s.pose[id];
-      if (!me) continue;
-      const blips: number[] = [];
-      for (const [other, p] of Object.entries(s.pose)) {
-        if (other === id || !this.isAlive(other)) continue;
-        // It senses movement. Standing still beats it, vent or no vent.
-        if (now - (this.movedAt[other] ?? 0) > 900) continue;
-        if (Math.hypot(p.x - me.x, p.y - me.y) > SCAN_RADIUS) continue;
-        blips.push(Math.round(p.x), Math.round(p.y));
+    for (const [id, until] of Object.entries(s.abilityUntil)) {
+      if (until <= now) {
+        delete s.abilityUntil[id];
+        if (s.disguises[id]) this.unmasked(id);
+      } else if (this.roleOf(id).ability?.id === 'scan') {
+        this.pingScan(id, now);
       }
-      this.port.toOne(id, { type: 'DL_SCAN', senderId: this.port.me(), payload: { blips } });
     }
+    for (const [id, until] of Object.entries(s.ventUntil)) {
+      if (until <= now && s.vent[id]) this.leaveVent(id);
+    }
+    for (const [id, tag] of Object.entries(s.tags)) {
+      if (now < (this.nextTrack[id] ?? 0)) continue;
+      this.nextTrack[id] = now + TRACK_MS;
+      const p = s.pose[tag.id];
+      if (!this.isAlive(id) || !p) { delete s.tags[id]; continue; }
+      if (!this.isAlive(tag.id)) {
+        // The dead have no pulse to follow, and that is news in itself.
+        delete s.tags[id];
+        const where = placeAt(this.map, p.x, p.y).name;
+        this.whisper(id, `The signal from ${this.nameOf(tag.as)} went dead in ${where}.`);
+        this.tell(id);
+        continue;
+      }
+      this.bots.sawTag(id, tag.as, p.x, p.y, !!s.vent[tag.id]);
+      this.port.toOne(id, {
+        type: 'DL_TRACK', senderId: this.port.me(), payload: { x: Math.round(p.x), y: Math.round(p.y) },
+      });
+    }
+  }
+
+  private pingScan(id: string, now: number) {
+    const s = this.state!;
+    const me = s.pose[id];
+    if (!me || now < (this.nextPing[id] ?? 0)) return;
+    this.nextPing[id] = now + 600;
+    const blips: number[] = [];
+    for (const [other, p] of Object.entries(s.pose)) {
+      if (other === id || !this.isAlive(other)) continue;
+      // It senses movement. Standing still beats it, vent or no vent.
+      if (now - (this.movedAt[other] ?? 0) > 900) continue;
+      if (Math.hypot(p.x - me.x, p.y - me.y) > SCAN_RADIUS) continue;
+      blips.push(Math.round(p.x), Math.round(p.y));
+    }
+    this.port.toOne(id, { type: 'DL_SCAN', senderId: this.port.me(), payload: { blips } });
   }
 
   private expireSabotage(): boolean {
@@ -444,7 +554,7 @@ export class StationHost {
   }
 
   /** A bot's own step. Trusted, because the host is the one taking it. */
-  setPose(id: string, x: number, y: number, f: number, a: 0 | 1 | 2) {
+  setPose(id: string, x: number, y: number, f: number, a: Pose['a']) {
     const s = this.state!;
     const p = s.pose[id];
     if (!p || Math.hypot(p.x - x, p.y - y) > 1) this.movedAt[id] = Date.now();
@@ -489,7 +599,7 @@ export class StationHost {
     s.pose[id] = {
       x, y,
       f: Math.round(((f % 360) + 360) % 360),
-      a: a === 1 || a === 2 ? a : 0,
+      a: a === 1 || a === 2 || (a === 3 && this.roleOf(id).ability?.id === 'playdead') ? a : 0,
     };
   }
 
@@ -530,66 +640,97 @@ export class StationHost {
         return this.sabotage(id, String(payload.kind ?? ''), payload.roomId ? String(payload.roomId) : null);
       case 'DL_FIX': return this.repair(id);
       case 'DL_MEETING': return this.meet(id, payload.bodyId ? String(payload.bodyId) : null);
-      case 'DL_SCAN': return this.scan(id);
+      case 'DL_ABILITY': return this.ability(id, payload.targetId ? String(payload.targetId) : null);
       default: return false;
     }
   }
 
-  private kill(id: string, targetId: string): boolean {
+  private kill(id: string, shownId: string): boolean {
     const s = this.state!;
-    if (!this.isAlive(id) || !this.isImpostor(id) || s.vent[id]) return false;
-    if (!this.isAlive(targetId) || this.isImpostor(targetId) || s.vent[targetId]) return false;
+    const role = this.roleOf(id);
+    const gun = role.id === 'station_sheriff';
+    const targetId = this.unmask(shownId);
+    if (!role.canKill || !this.isAlive(id) || s.vent[id] || targetId === id) return false;
+    if (!this.isAlive(targetId) || s.vent[targetId]) return false;
+    if (!gun && this.isImpostor(targetId)) return false;
     const now = Date.now();
-    if ((s.killReadyAt[id] ?? 0) > now) { this.tell(id); return false; }
+    if ((s.killReadyAt[id] ?? 0) > now || this.usesLeft(id) === 0) { this.tell(id); return false; }
     const target = s.pose[targetId];
     const from = s.pose[id];
     // A little more reach than the button shows, since both are still moving.
-    if (!target || !this.near(id, target.x, target.y, KILL_RANGE + 45)) return false;
+    if (!target || !this.near(id, target.x, target.y, (gun ? SHOT_RANGE : KILL_RANGE) + 45)) return false;
     if (!canSee(this.geo, from.x, from.y, target.x, target.y, this.shut())) return false;
 
     const { x, y } = target;
-    s.killReadyAt[id] = now + (this.port.settings().deadlockKillCooldown ?? KILL_COOLDOWN_SECONDS) * 1000;
-    s.bodies.push({ playerId: targetId, x, y, killerId: id, at: now });
-    s.unreported.push(targetId);
-    delete s.scanUntil[targetId];
+    if (gun) s.used[id] = (s.used[id] ?? 0) + 1;
+    s.killReadyAt[id] = now + this.killWait();
+
+    const medic = Object.keys(s.shields).find(m => s.shields[m] === targetId && this.isAlive(m));
+    if (medic) {
+      // Only the two people who know about the shield find out it was hit.
+      delete s.shields[medic];
+      s.killReadyAt[id] = now + SHIELD_BREAK_SECONDS * 1000;
+      this.effect('shield', x, y, [id, medic]);
+      this.whisper(id, `${this.nameOf(faceOf(shownId))} was shielded by a Medic.`);
+      this.whisper(medic, `Your shield just stopped an attack on ${this.nameOf(targetId)}.`);
+      this.bots.sawAttack(medic, targetId);
+      this.tell(id);
+      this.tell(medic);
+      return true;
+    }
 
     // Whoever was watching remembers it, before anything moves.
     this.bots.sawKill(id, targetId, x, y);
+    this.effect(gun ? 'shot' : 'kill', x, y);
 
-    this.port.killed(targetId, id);
-    this.place(id, x, y);
-    this.effect('kill', x, y);
+    const misfire = gun && this.works(targetId);
+    const victim = misfire ? id : targetId;
+    const at = s.pose[victim];
+    s.bodies.push({ playerId: victim, x: at.x, y: at.y, killerId: id, at: now });
+    s.unreported.push(victim);
+    delete s.abilityUntil[victim];
+    delete s.disguises[victim];
+    if (misfire) {
+      this.port.killed(id, null, `You shot ${this.nameOf(faceOf(shownId))}, who was crew. It cost you your own life.`);
+    } else {
+      this.port.killed(victim, id);
+      if (!gun) this.place(id, x, y);
+    }
     this.publish();
     this.tell(id);
-    this.tell(targetId);
+    this.tell(victim);
     this.port.settle(this.taskCounts());
     return true;
   }
 
+  private killWait(): number {
+    return (this.port.settings().deadlockKillCooldown ?? KILL_COOLDOWN_SECONDS) * 1000;
+  }
+
   private useVent(id: string, ventId: string | null): boolean {
     const s = this.state!;
-    if (!this.isAlive(id) || !this.isImpostor(id)) return false;
+    const role = this.roleOf(id);
+    if (!this.isAlive(id) || !role.canVent) return false;
     const inside = s.vent[id];
+    const now = Date.now();
+    const visitor = role.side !== 'impostor';
 
     if (!inside) {
       const vent = this.map.vents.find(v => v.id === ventId);
       if (!vent || !this.near(id, vent.x, vent.y, VENT_RANGE + 30)) return false;
+      if ((s.ventReadyAt[id] ?? 0) > now) { this.tell(id); return false; }
       this.bots.sawVent(id, vent.x, vent.y);
-      s.vent[id] = vent.id;
-      this.place(id, vent.x, vent.y);
-      this.movedAt[id] = Date.now();
       this.effect('vent', vent.x, vent.y);
+      s.vent[id] = vent.id;
+      if (visitor) s.ventUntil[id] = now + ENGINEER_VENT_SECONDS * 1000;
+      this.place(id, vent.x, vent.y);
+      this.movedAt[id] = now;
       this.tell(id);
       return true;
     }
 
     if (!ventId || ventId === inside) {
-      delete s.vent[id];
-      const p = s.pose[id];
-      this.place(id, p.x, p.y);
-      this.bots.sawVent(id, p.x, p.y);
-      this.effect('vent', p.x, p.y);
-      this.tell(id);
+      this.leaveVent(id);
       return true;
     }
 
@@ -598,14 +739,136 @@ export class StationHost {
     if (!here || !next || !here.links.includes(next.id)) return false;
     s.vent[id] = next.id;
     this.place(id, next.x, next.y);
-    this.movedAt[id] = Date.now();
+    this.movedAt[id] = now;
     this.tell(id);
     return true;
   }
 
+  private leaveVent(id: string) {
+    const s = this.state!;
+    delete s.vent[id];
+    delete s.ventUntil[id];
+    if (this.roleOf(id).side !== 'impostor') {
+      s.ventReadyAt[id] = Date.now() + ENGINEER_VENT_COOLDOWN_SECONDS * 1000;
+    }
+    const p = s.pose[id];
+    this.place(id, p.x, p.y);
+    this.bots.sawVent(id, p.x, p.y);
+    this.effect('vent', p.x, p.y);
+    this.tell(id);
+  }
+
+  // ── What makes each role different ────────────────────────────────────────
+
+  /** The F key. What it does depends on who is pressing it. */
+  private ability(id: string, shownId: string | null): boolean {
+    const s = this.state!;
+    const { ability } = this.roleOf(id);
+    if (!ability || !this.isAlive(id)) return false;
+    const now = Date.now();
+    if ((s.abilityReadyAt[id] ?? 0) > now || this.usesLeft(id) === 0) { this.tell(id); return false; }
+
+    const target = shownId ? this.unmask(shownId) : null;
+    if (!this.perform(id, ability.id, target, shownId ? faceOf(shownId) : null, now)) return false;
+
+    // Eating the last body can end the game, and there is nothing to tell then.
+    if (!this.port.roaming()) return true;
+    if (ability.uses) s.used[id] = (s.used[id] ?? 0) + 1;
+    const lasts = (ability.lasts ?? 0) * 1000;
+    if (lasts) s.abilityUntil[id] = now + lasts;
+    s.abilityReadyAt[id] = now + ability.cooldown * 1000 + (ability.id === 'disguise' ? lasts : 0);
+    for (const other of ability.id === 'disguise' ? s.impostorIds : [id]) this.tell(other);
+    return true;
+  }
+
+  private perform(id: string, what: string, target: string | null, face: string | null, now: number): boolean {
+    const s = this.state!;
+    const me = s.pose[id];
+    switch (what) {
+      case 'scan':
+        this.nextPing[id] = 0;
+        return true;
+
+      case 'override': {
+        if (!s.sabotage) return false;
+        const { kind } = s.sabotage;
+        s.sabotage = null;
+        // Says it was done, not by whom. That is the Engineer's to tell.
+        this.port.announce(
+          kind === 'reactor' ? 'The Engineer stabilised the reactor remotely.'
+            : kind === 'lights' ? 'The Engineer got the lights back on remotely.'
+            : 'The Engineer forced the doors open.'
+        );
+        this.publish();
+        return true;
+      }
+
+      case 'shield':
+      case 'tag': {
+        if (!target || target === id || !this.isAlive(target) || s.vent[target]) return false;
+        const p = s.pose[target];
+        if (!p || !this.near(id, p.x, p.y, TOUCH_RANGE + 45)) return false;
+        if (!canSee(this.geo, me.x, me.y, p.x, p.y, this.shut())) return false;
+        const name = this.nameOf(face ?? target);
+        if (what === 'shield') {
+          s.shields[id] = target;
+          this.effect('shield', p.x, p.y, [id]);
+          this.whisper(id, `${name} is shielded until the next meeting.`);
+        } else {
+          s.tags[id] = { id: target, as: face ?? target };
+          this.nextTrack[id] = 0;
+          this.whisper(id, `You tagged ${name}. Follow the arrow.`);
+        }
+        return true;
+      }
+
+      case 'eat':
+      case 'clean': {
+        const body = s.bodies.find(b => b.playerId === target);
+        if (!body || s.vent[id] || !this.near(id, body.x, body.y, BODY_RANGE + 40)) return false;
+        if (!canSee(this.geo, me.x, me.y, body.x, body.y, this.shut())) return false;
+        this.bots.sawBodyGo(id, body.playerId, body.x, body.y);
+        s.bodies = s.bodies.filter(b => b !== body);
+        this.effect('gone', body.x, body.y);
+        this.publish();
+        if (what === 'clean') {
+          s.killReadyAt[id] = Math.max(s.killReadyAt[id] ?? 0, now + this.killWait());
+        } else {
+          s.eaten[id] = (s.eaten[id] ?? 0) + 1;
+          if (s.eaten[id] >= s.appetite) this.port.settle({ ...this.taskCounts(), scavengerFed: id });
+        }
+        return true;
+      }
+
+      case 'disguise': {
+        // Anyone the living still believe is alive will do.
+        const player = target ? this.port.players()[target] : null;
+        if (!player || target === id || (!player.isAlive && !s.unreported.includes(player.id))) return false;
+        s.disguises[id] = player.id;
+        this.bots.sawMorph(id, player.id, me.x, me.y);
+        if (!s.vent[id]) this.effect('morph', me.x, me.y);
+        return true;
+      }
+
+      default:
+        // Playing dead is only a pose, and arrives as one.
+        return false;
+    }
+  }
+
+  private unmasked(id: string) {
+    const s = this.state!;
+    const p = s.pose[id];
+    const was = s.disguises[id];
+    delete s.disguises[id];
+    this.bots.sawMorph(id, was, p.x, p.y);
+    if (!s.vent[id]) this.effect('morph', p.x, p.y);
+    for (const other of s.impostorIds) this.tell(other);
+  }
+
   private task(id: string, consoleId: string): boolean {
     const s = this.state!;
-    if (this.isImpostor(id)) return false;
+    if (!this.works(id)) return false;
     if (!(s.tasks[id] ?? []).includes(consoleId) || (s.done[id] ?? []).includes(consoleId)) return false;
     const c = getConsole(consoleId, this.map);
     if (!c || !this.near(id, c.x, c.y, USE_RANGE + 40)) return false;
@@ -657,7 +920,7 @@ export class StationHost {
     if (!this.isAlive(id) || this.isImpostor(id) || !s.sabotage || s.sabotage.kind === 'doors') return false;
     const point = this.map.repairs[s.sabotage.kind];
     if (!this.near(id, point.x, point.y, USE_RANGE + 40)) return false;
-    const name = this.port.players()[id]?.name ?? 'Someone';
+    const name = this.nameOf(this.faceOf(id));
     const kind = s.sabotage.kind;
     s.sabotage = null;
     this.port.announce(kind === 'reactor' ? `${name} stabilised the reactor.` : `${name} got the lights back on.`);
@@ -685,28 +948,20 @@ export class StationHost {
       s.emergenciesUsed.push(id);
     }
 
+    const found = s.bodies.find(b => b.playerId === bodyId);
     this.stop();
     this.bots.beforeMeeting(id, bodyId, placeName);
     s.bodies = [];
     s.unreported = [];
     s.sabotage = null;
-    s.scanUntil = {};
-    s.vent = {};
+    this.dropAbilities(s);
     this.port.meeting(id, bodyId, placeName);
     this.publish();
     this.publishPrivate();
-    return true;
-  }
-
-  private scan(id: string): boolean {
-    const s = this.state!;
-    if (!this.isAlive(id) || this.isImpostor(id)) return false;
-    const now = Date.now();
-    if ((s.scanReadyAt[id] ?? 0) > now) { this.tell(id); return false; }
-    s.scanUntil[id] = now + SCAN_SECONDS * 1000;
-    s.scanReadyAt[id] = now + SCAN_COOLDOWN_SECONDS * 1000;
-    this.nextPing[id] = 0;
-    this.tell(id);
+    if (found && this.roleOf(id).id === 'station_medic') {
+      const ago = Math.max(5, Math.round((Date.now() - found.at) / 5000) * 5);
+      this.whisper(id, `${this.nameOf(found.playerId)} had been dead for about ${ago} seconds when you got there.`);
+    }
     return true;
   }
 }

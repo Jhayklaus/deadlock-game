@@ -6,6 +6,7 @@ import { networkManager } from '../../../lib/network';
 import { stationWorld } from '../../../lib/station/world';
 import type { StationMap, StationRoom } from '../../../data/stationMaps';
 import { getConsole } from '../../../data/stationMaps';
+import type { StationRole } from '../../../data/stationRoles';
 import { SUITS } from './render/palette';
 import { useNow } from './useNow';
 
@@ -28,13 +29,16 @@ function labelSpot(room: StationRoom, map: StationMap): [number, number] {
  * The map on the wall.
  *
  * It shows you and your own work, never anybody else: where people are is what
- * the game is about. For an impostor it doubles as the sabotage panel.
+ * the game is about. A Tracker gets the one person they tagged. For an impostor
+ * it doubles as the sabotage panel.
  */
-export default function StationMapView({ impostor, onClose }: { impostor: boolean; onClose: () => void }) {
+export default function StationMapView({ role, onClose }: { role: StationRole; onClose: () => void }) {
+  const impostor = role.side === 'impostor';
   const { deadlock, myId } = useGameStore(state => ({ deadlock: state.deadlock, myId: state.myId }));
   const now = useNow(250);
   const { map } = stationWorld;
   const me = useRef<SVGGElement>(null);
+  const tag = useRef<SVGGElement>(null);
   const labels = useMemo(() => new Map(map.rooms.map(r => [r.id, labelSpot(r, map)])), [map]);
 
   // The dot moves with you, without re-rendering the whole map.
@@ -42,6 +46,8 @@ export default function StationMapView({ impostor, onClose }: { impostor: boolea
     let id = 0;
     const tick = () => {
       me.current?.setAttribute('transform', `translate(${stationWorld.me.x} ${stationWorld.me.y})`);
+      const { track } = stationWorld;
+      tag.current?.setAttribute('transform', `translate(${track?.x ?? -999} ${track?.y ?? -999})`);
       id = requestAnimationFrame(tick);
     };
     tick();
@@ -53,7 +59,8 @@ export default function StationMapView({ impostor, onClose }: { impostor: boolea
   const open = deadlock.myTasks.filter(t => !deadlock.myTasksDone.includes(t));
   const broken = deadlock.sabotage && deadlock.sabotage.kind !== 'doors' ? map.repairs[deadlock.sabotage.kind] : null;
   const sealed = deadlock.sabotage?.kind === 'doors' ? deadlock.sabotage.roomId : null;
-  const suit = SUITS[(deadlock.colors[myId] ?? 0) % SUITS.length];
+  const suitOf = (id: string) => SUITS[(deadlock.colors[id] ?? 0) % SUITS.length];
+  const suit = suitOf(myId);
 
   const smash = (kind: 'lights' | 'doors' | 'reactor', roomId?: string) => {
     if (!canBreak) return;
@@ -77,6 +84,7 @@ export default function StationMapView({ impostor, onClose }: { impostor: boolea
             <p className="text-xs text-ink-muted">
               {impostor
                 ? 'Pick a room to seal its doors, or break something else.'
+                : role.side === 'neutral' ? 'Your cover jobs are marked in yellow. They do not count.'
                 : `${open.length === 0 ? 'All your tasks are done.' : `${open.length} ${open.length === 1 ? 'task' : 'tasks'} left, marked in yellow.`}`}
             </p>
           </div>
@@ -118,14 +126,14 @@ export default function StationMapView({ impostor, onClose }: { impostor: boolea
             </g>
           ))}
 
-          {impostor && map.vents.flatMap(v => v.links.filter(l => l > v.id).map(l => {
+          {role.canVent && map.vents.flatMap(v => v.links.filter(l => l > v.id).map(l => {
             const to = map.vents.find(o => o.id === l)!;
             return (
               <line key={`${v.id}${l}`} x1={v.x} y1={v.y} x2={to.x} y2={to.y}
                 stroke="#f87171" strokeOpacity={0.4} strokeWidth={7} strokeDasharray="14 22" className="pointer-events-none" />
             );
           }))}
-          {impostor && map.vents.map(v => (
+          {role.canVent && map.vents.map(v => (
             <rect key={v.id} x={v.x - 32} y={v.y - 22} width={64} height={44} rx={9} fill="#3b0d0d" stroke="#f87171" strokeWidth={7} className="pointer-events-none" />
           ))}
 
@@ -144,6 +152,16 @@ export default function StationMapView({ impostor, onClose }: { impostor: boolea
               <circle cx={broken.x} cy={broken.y} r={74} fill="none" stroke="#f87171" strokeWidth={12} className="animate-pulse" />
               <circle cx={broken.x} cy={broken.y} r={44} fill="#ef4444" stroke="#fff" strokeWidth={9} />
               <text x={broken.x} y={broken.y + 23} textAnchor="middle" fontSize={66} fontWeight={800} fill="#fff">!</text>
+            </g>
+          )}
+
+          {role.ability?.id === 'eat' && deadlock.bodies.map(b => (
+            <circle key={b.playerId} cx={b.x} cy={b.y} r={44} fill="#e879f9" stroke="#1c1917" strokeWidth={10} className="pointer-events-none" />
+          ))}
+          {deadlock.tagged && (
+            <g ref={tag} className="pointer-events-none">
+              <circle r={62} fill="none" stroke={suitOf(deadlock.tagged).light} strokeWidth={12} className="animate-pulse" />
+              <circle r={34} fill={suitOf(deadlock.tagged).main} stroke="#fff" strokeWidth={8} />
             </g>
           )}
 

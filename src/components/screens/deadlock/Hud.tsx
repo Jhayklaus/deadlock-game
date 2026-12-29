@@ -2,11 +2,16 @@ import { useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import {
   Hand, Megaphone, Crosshair, Radar, Map as MapIcon, MessageSquare, Lightbulb, DoorClosed,
-  Radiation, ChevronDown, ChevronLeft, ChevronRight, Check, Fan, Siren, WifiOff,
+  Radiation, ChevronDown, ChevronLeft, ChevronRight, Check, Fan, Siren, WifiOff, Wrench, ShieldPlus,
+  LocateFixed, Bed, Drumstick, VenetianMask, Brush, Info,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { stationWorld } from '../../../lib/station/world';
+import type { Hud as HudFacts } from '../../../lib/station/world';
 import { getConsole, getStationRoom } from '../../../data/stationMaps';
+import type { StationAbility, StationRole } from '../../../data/stationRoles';
+import type { DeadlockView } from '../../../lib/types';
 import SoundToggle from '../../SoundToggle';
 import ConnectionBadge from '../../ConnectionBadge';
 import ExitButton from '../../ExitButton';
@@ -16,23 +21,44 @@ import type { StationAction } from './useStationControls';
 
 const PLATE = 'rounded-xl border border-edge/70 bg-elevated/85 shadow-lg backdrop-blur-sm';
 
+const ABILITY_ICONS: Record<StationAbility['id'], LucideIcon> = {
+  scan: Radar, override: Wrench, shield: ShieldPlus, tag: LocateFixed,
+  playdead: Bed, eat: Drumstick, disguise: VenetianMask, clean: Brush,
+};
+
+const SIDE_STYLES = {
+  crew: 'border-accent/40 bg-elevated/85 text-accent-soft',
+  neutral: 'border-fuchsia-300/50 bg-fuchsia-950/80 text-fuchsia-200',
+  impostor: 'border-danger/50 bg-red-950/80 text-red-300',
+} as const;
+
+/** How long something only you were told stays on screen. */
+const NOTE_MS = 6500;
+
 /** Everything drawn over the station. The station itself is a canvas underneath. */
-export default function Hud({ impostor, alive, touch, unread, onAction }: {
-  impostor: boolean;
+export default function Hud({ role, alive, touch, unread, onAction }: {
+  role: StationRole;
   alive: boolean;
   touch: boolean;
   unread: boolean;
   onAction: (action: StationAction) => void;
 }) {
+  const impostor = role.side === 'impostor';
   const hud = useSyncExternalStore(stationWorld.subscribe, stationWorld.getHud);
-  const { deadlock, myKilledBy } = useGameStore(state => ({ deadlock: state.deadlock, myKilledBy: state.myKilledBy }));
+  const { deadlock, myKilledBy, players } = useGameStore(state => ({
+    deadlock: state.deadlock, myKilledBy: state.myKilledBy, players: state.players,
+  }));
   const now = useNow(200);
   const secs = (at: number) => Math.max(0, Math.ceil((at - now) / 1000));
 
   const killIn = secs(deadlock.killReadyAt);
   const breakIn = secs(deadlock.sabotageReadyAt);
-  const scanIn = secs(deadlock.scanReadyAt);
-  const scanning = secs(deadlock.scanUntil);
+  const running = secs(deadlock.abilityUntil);
+  const scanning = role.ability?.id === 'scan' ? running : 0;
+  const ventIn = secs(deadlock.ventReadyAt);
+  const air = secs(deadlock.ventUntil);
+  const nameOf = (id: string | null) => (id && players[id]?.name) || 'someone';
+  const note = deadlock.note && now - deadlock.note.at < NOTE_MS ? deadlock.note.text : null;
   const { sabotage } = deadlock;
 
   const vent = hud.vented ? stationWorld.map.vents.find(v => v.id === hud.ventId) : null;
@@ -61,7 +87,7 @@ export default function Hud({ impostor, alive, touch, unread, onAction }: {
             />
           </div>
         </div>
-        <TaskList impostor={impostor} startOpen={!touch} />
+        <TaskList cover={role.side !== 'crew'} startOpen={!touch} />
       </div>
 
       {/* Top centre: where you are, and what is on fire. */}
@@ -98,7 +124,7 @@ export default function Hud({ impostor, alive, touch, unread, onAction }: {
           <div className="flex items-center gap-2 rounded-xl border border-violet-400/40 bg-violet-950/80 px-3.5 py-2 text-center text-sm text-violet-100">
             <span>
               {myKilledBy ? <><strong>{myKilledBy}</strong> killed you. </> : 'You are dead. '}
-              {impostor ? 'You can still sabotage.' : 'You can still finish your tasks.'}
+              {impostor ? 'You can still sabotage.' : role.side === 'crew' ? 'You can still finish your tasks.' : 'You can watch how it ends.'}
             </span>
           </div>
         )}
@@ -106,6 +132,17 @@ export default function Hud({ impostor, alive, touch, unread, onAction }: {
           <div className="flex items-center gap-2 rounded-xl border border-teal-300/50 bg-teal-950/80 px-3.5 py-2 text-sm text-teal-100">
             <Radar size={16} className="animate-pulse" /> Tracking movement nearby
             <span className="font-mono tabular-nums">{scanning}s</span>
+          </div>
+        )}
+        {alive && deadlock.disguise && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-300/50 bg-red-950/85 px-3.5 py-2 text-sm text-red-100">
+            <VenetianMask size={16} /> <span>You look like <strong>{nameOf(deadlock.disguise)}</strong></span>
+            <span className="font-mono tabular-nums">{running}s</span>
+          </div>
+        )}
+        {note && (
+          <div role="status" className="flex max-w-md items-center gap-2 rounded-xl border border-cyan-300/50 bg-cyan-950/90 px-3.5 py-2 text-center text-sm text-cyan-50 animate-in fade-in slide-in-from-top-2">
+            <Info size={16} className="shrink-0" /> {note}
           </div>
         )}
       </div>
@@ -165,18 +202,27 @@ export default function Hud({ impostor, alive, touch, unread, onAction }: {
             </div>
           </div>
         )}
-        <p className={clsx(
-          'rounded-lg border px-3 py-1.5 text-xs font-bold uppercase tracking-wider',
-          impostor ? 'border-danger/50 bg-red-950/80 text-red-300' : 'border-accent/40 bg-elevated/85 text-accent-soft'
-        )}>
-          {alive ? (impostor ? 'Impostor' : 'Crew') : (impostor ? 'Dead impostor' : 'Ghost')}
+        {alive && deadlock.tagged && (
+          <p className={clsx(PLATE, 'flex items-center gap-1.5 px-3 py-1.5 text-xs text-ink')}>
+            <LocateFixed size={14} className="text-accent" /> Following <strong>{nameOf(deadlock.tagged)}</strong>
+          </p>
+        )}
+        {alive && role.ability?.id === 'eat' && (
+          <p className={clsx(PLATE, 'flex items-center gap-1.5 px-3 py-1.5 text-xs text-ink')}>
+            <Drumstick size={14} className="text-fuchsia-300" /> Eaten {deadlock.eaten} of {deadlock.appetite}
+          </p>
+        )}
+        <p className={clsx('rounded-lg border px-3 py-1.5 text-xs font-bold uppercase tracking-wider', SIDE_STYLES[role.side])}>
+          {alive ? role.name : impostor ? 'Dead impostor' : 'Ghost'}
         </p>
       </div>
 
       {/* Bottom centre: inside the vents. */}
       {vent && (
         <div className={clsx(PLATE, 'absolute left-1/2 -translate-x-1/2 border-danger/50 p-2.5 text-center', touch ? 'bottom-44' : 'bottom-6')}>
-          <p className="mb-2 text-xs text-ink-muted">You are in the {getStationRoom(vent.roomId)?.name} vent. Crawl to:</p>
+          <p className="mb-2 text-xs text-ink-muted">
+            You are in the {getStationRoom(vent.roomId)?.name} vent.{air > 0 && <strong className="text-ink"> {air}s of air left.</strong>} Crawl to:
+          </p>
           <div className="flex justify-center gap-2">
             {exits.map((v, i) => (
               <button
@@ -194,39 +240,41 @@ export default function Hud({ impostor, alive, touch, unread, onAction }: {
         </div>
       )}
 
-      {/* Bottom right: what your hands can do. */}
-      <div className={clsx('absolute bottom-3 right-3 grid grid-cols-2 gap-2.5 sm:bottom-5 sm:right-5', touch && 'bottom-6')}>
-        {impostor && alive && (
-          <Action
-            icon={<Fan size={24} />} label={hud.vented ? 'Climb out' : 'Vent'} hotkey="V" touch={touch} tone="danger"
-            ready={!!hud.ventId} onClick={() => onAction('vent')}
-          />
-        )}
-        {impostor && alive && (
-          <Action
-            icon={<Crosshair size={24} />} label="Kill" hotkey="Q" touch={touch} tone="danger"
-            wait={killIn} ready={!!hud.killId && killIn === 0} onClick={() => onAction('kill')}
-          />
-        )}
-        {!impostor && alive && <span />}
-        {!impostor && alive && (
-          <Action
-            icon={<Radar size={24} />} label={scanning > 0 ? 'Scanning' : 'Scan'} hotkey="F" touch={touch}
-            wait={scanning > 0 ? 0 : scanIn} ready={scanIn === 0} onClick={() => onAction('scan')}
-          />
-        )}
-        {alive ? (
-          <Action
-            icon={<Megaphone size={24} />} label="Report" hotkey="R" touch={touch} tone="danger"
-            ready={!!hud.reportId} onClick={() => onAction('report')}
-          />
-        ) : <span />}
-        {(alive || !impostor) && (
+      {/* Bottom right: what your hands can do. Laid out from the corner, so the
+          two everybody uses never move whatever else a role adds. */}
+      <div className={clsx(
+        'absolute bottom-3 right-3 flex w-[10.2rem] flex-row-reverse flex-wrap-reverse gap-2.5 sm:bottom-5 sm:right-5 sideways:w-[15.6rem]',
+        touch && 'bottom-6'
+      )}>
+        {(alive || role.side === 'crew') && (
           <Action
             icon={hud.use?.kind === 'button' ? <Siren size={24} /> : <Hand size={24} />}
             label={hud.use ? (hud.use.kind === 'repair' ? 'Repair' : hud.use.kind === 'fake' ? 'Pretend' : 'Use') : 'Use'}
             hotkey="E" touch={touch} ready={!!hud.use} onClick={() => onAction('use')}
           />
+        )}
+        {alive && (
+          <Action
+            icon={<Megaphone size={24} />} label="Report" hotkey="R" touch={touch} tone="danger"
+            ready={!!hud.reportId} onClick={() => onAction('report')}
+          />
+        )}
+        {alive && role.canKill && (
+          <Action
+            icon={<Crosshair size={24} />} hotkey="Q" touch={touch} tone="danger"
+            label={impostor ? 'Kill' : deadlock.abilityLeft === 0 ? 'Empty' : 'Shoot'}
+            wait={deadlock.abilityLeft === 0 ? 0 : killIn}
+            ready={!!hud.killId && killIn === 0 && deadlock.abilityLeft !== 0} onClick={() => onAction('kill')}
+          />
+        )}
+        {alive && role.canVent && (
+          <Action
+            icon={<Fan size={24} />} label={hud.vented ? 'Climb out' : 'Vent'} hotkey="V" touch={touch} tone={impostor ? 'danger' : 'accent'}
+            wait={hud.vented ? 0 : ventIn} ready={!!hud.ventId && (hud.vented || ventIn === 0)} onClick={() => onAction('vent')}
+          />
+        )}
+        {alive && role.ability && (
+          <AbilityButton role={role} ability={role.ability} deadlock={deadlock} hud={hud} touch={touch} secs={secs} onClick={() => onAction('ability')} />
         )}
       </div>
 
@@ -284,7 +332,39 @@ function Action({ icon, label, hotkey, ready, wait = 0, tone = 'accent', touch, 
   );
 }
 
-function TaskList({ impostor, startOpen }: { impostor: boolean; startOpen: boolean }) {
+/** The F key, whatever it does for you. */
+function AbilityButton({ role, ability, deadlock, hud, touch, secs, onClick }: {
+  role: StationRole;
+  ability: StationAbility;
+  deadlock: DeadlockView;
+  hud: HudFacts;
+  touch: boolean;
+  secs: (at: number) => number;
+  onClick: () => void;
+}) {
+  const Icon = ABILITY_ICONS[ability.id];
+  const wait = secs(deadlock.abilityReadyAt);
+  const running = secs(deadlock.abilityUntil) > 0;
+  const spent = deadlock.abilityLeft === 0;
+  const aimed = ability.aim === 'nothing' ? !hud.vented
+    : ability.aim === 'choice' ? true
+    : ability.aim === 'sabotage' ? !!deadlock.sabotage
+    : !!hud.aimId;
+  const label = spent ? 'Used'
+    : ability.id === 'scan' && running ? 'Scanning'
+    : ability.id === 'disguise' && running ? 'Disguised'
+    : hud.lying ? 'Get up'
+    : ability.label;
+  return (
+    <Action
+      icon={<Icon size={24} />} label={label} hotkey="F" touch={touch}
+      tone={role.side === 'impostor' ? 'danger' : 'accent'}
+      wait={running || spent ? 0 : wait} ready={aimed && wait === 0 && !spent} onClick={onClick}
+    />
+  );
+}
+
+function TaskList({ cover, startOpen }: { cover: boolean; startOpen: boolean }) {
   const deadlock = useGameStore(state => state.deadlock);
   const [open, setOpen] = useState(startOpen);
   const left = deadlock.myTasks.length - deadlock.myTasksDone.length;
@@ -297,7 +377,7 @@ function TaskList({ impostor, startOpen }: { impostor: boolean; startOpen: boole
         aria-expanded={open}
         className="flex min-h-[40px] w-full items-center justify-between gap-2 px-3 text-left text-xs font-semibold text-ink"
       >
-        {impostor ? 'Your cover story' : left === 0 ? 'All tasks done' : `Your tasks (${left} left)`}
+        {cover ? 'Your cover story' : left === 0 ? 'All tasks done' : `Your tasks (${left} left)`}
         <ChevronDown size={15} className={clsx('text-ink-muted transition-transform', open && 'rotate-180')} />
       </button>
       {open && (

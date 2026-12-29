@@ -1,5 +1,5 @@
 import { io, Socket } from 'socket.io-client';
-import { useGameStore } from './store';
+import { isWatching, useGameStore } from './store';
 import { NetworkMessage, Player, PlayerId, GamePhase, GameModeId, HostPrivateState, ModeRoleId, GameSettings, Role, NightActionType, ClassicWinner, Verdict } from './types';
 import { isTownRole, isMafiaRole } from './types';
 import { distributeRoles } from './gameLogic';
@@ -16,6 +16,26 @@ import { stationWorld } from './station/world';
 import type { NightActions } from './nightResolution';
 // Side-effect import: registers all game modes into the registry
 import '../modes/index';
+
+/** Everything there is to know about the game being played. For a watching host only. */
+export interface Observation {
+  /** Role ids, whatever the mode. */
+  readonly roles: Readonly<Record<PlayerId, string>>;
+  /** The same, in words. */
+  readonly roleNames: Readonly<Record<PlayerId, string>>;
+  /** The word or number each player was dealt, for the modes that deal one. */
+  readonly holding: Readonly<Record<PlayerId, string>>;
+  /** What the table is talking about, for the mode that keeps it apart from the cards. */
+  readonly subject: string | null;
+  /** Null is a deliberate skip; missing is still deciding. */
+  readonly votes: Readonly<Record<PlayerId, PlayerId | null>>;
+  readonly verdicts: Readonly<Record<PlayerId, Verdict>>;
+  readonly night: NightActions;
+  readonly deaths: Readonly<Record<PlayerId, { reason: string; killedBy: string | null }>>;
+  /** What each player has been told in private, or a bot has noted down. Newest last. */
+  readonly notes: Readonly<Record<PlayerId, ReadonlyArray<string>>>;
+  readonly station: StationHost;
+}
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
 
@@ -536,13 +556,16 @@ class NetworkManager {
     });
   }
 
-  private handlePhaseTimeout(phase: GamePhase) {
+  /** `early` is for a phase that is over before its clock says so. */
+  private handlePhaseTimeout(phase: GamePhase, early = false) {
       // Stale-timer guard. A phase can be resolved before its clock runs out
       // (e.g. an eliminated impostor submits their guess early), which leaves
       // an orphaned setTimeout behind. Without this guard that stale timer
       // fires into the *next* round and resolves it a second time.
       const store = useGameStore.getState();
       if (store.phase !== phase) return;
+      // The same phase, but a later one than this timer was set for.
+      if (!early && store.timerEnd && Date.now() < store.timerEnd - 250) return;
 
       // The scheduled timer and the watchdog can both come due for the same
       // deadline. A deadline is resolved once.
@@ -799,6 +822,7 @@ class NetworkManager {
           resultText = 'No one was voted out.';
           this.broadcastSystemMessage(resultText);
       }
+      if (this.activeModeId === 'deadlock') this.station.voted(eliminatedId);
 
       // Word Impostor: an eliminated Impostor is owed a final guess at the word
       // BEFORE any win is awarded, so this branch runs ahead of the win check.
@@ -1068,12 +1092,96 @@ class NetworkManager {
       return this.roomId ?? useGameStore.getState().roomCode ?? useGameStore.getState().hostId;
   }
 
+  /**
+   * The host takes a seat at the table, or gives it up to watch.
+   *
+   * A host who is watching is not in the roster at all, which is what keeps
+   * them out of the deal, the votes, the head counts and the win checks without
+   * any of those having to know that watching exists.
+   */
+  setHostWatching(watching: boolean) {
+      const store = useGameStore.getState();
+      const { myId, players, spectator } = store;
+      if (myId !== store.hostId || store.phase !== 'lobby' || watching === isWatching(store)) return;
+
+      if (watching) {
+          store.setSpectator({ id: myId, name: players[myId]?.name ?? 'Host' });
+          store.removePlayer(myId);
+      } else {
+          // Back at the head of the list, where the host has always been.
+          store.setPlayers({
+              [myId]: { id: myId, name: spectator?.name ?? 'Host', isHost: true, isOnline: true, isAlive: true },
+              ...players,
+          });
+          store.setSpectator(null);
+      }
+      this.broadcastPlayerUpdate();
+  }
+
+  /** Everything the host is holding, for a host who is only watching. */
+  observe(): Observation | null {
+      const store = useGameStore.getState();
+      if (!isWatching(store)) return null;
+      const ids = Object.keys(store.players);
+      const holding: Record<PlayerId, string> = {};
+      for (const id of ids) {
+          const dealt = this.perPlayerPayloads[id];
+          const held = dealt?.assignedNumber ?? dealt?.assignedWord;
+          if (held !== null && held !== undefined && held !== '') holding[id] = String(held);
+      }
+      const scale = Object.values(this.perPlayerPayloads)[0] ?? {};
+      return {
+          roles: this.modeRoles,
+          roleNames: Object.fromEntries(ids.map(id => [id, (this.modeRoleLabel(id) ?? '').replace(/^The /, '')])),
+          holding,
+          subject: scale.frequencyTopic
+              ? `${scale.frequencyTopic}, from ${scale.frequencyLowLabel} (1) to ${scale.frequencyHighLabel} (100)`
+              : null,
+          votes: this.dayVotes,
+          verdicts: this.trialVerdicts,
+          night: this.nightActions,
+          deaths: this.deathInfo,
+          notes: this.privateLog,
+          station: this.station,
+      };
+  }
+
+  /** Things bots mean to do before this phase is out. */
+  private botTurns = new Set<() => Promise<void>>();
+
+  /** Has a bot do something in a while, unless the phase has moved on by then. */
+  private botTurn(act: () => Promise<void> | void, delay: number) {
+      const { phase, timerEnd } = useGameStore.getState();
+      const turn = async () => {
+          if (!this.botTurns.delete(turn)) return;
+          const now = useGameStore.getState();
+          if (now.phase === phase && now.timerEnd === timerEnd) await act();
+      };
+      this.botTurns.add(turn);
+      setTimeout(turn, delay);
+  }
+
+  /** Nobody's time is being wasted but the watcher's own. */
+  canSkipAhead(): boolean {
+      const store = useGameStore.getState();
+      return isWatching(store) && !!store.timerEnd && Object.values(store.players).every(p => p.isBot);
+  }
+
+  /** Has every bot act now, then moves on to whatever comes next. */
+  async skipAhead() {
+      if (!this.canSkipAhead()) return;
+      const { phase, timerEnd } = useGameStore.getState();
+      await Promise.all([...this.botTurns].map(turn => turn()));
+      const now = useGameStore.getState();
+      if (now.phase === phase && now.timerEnd === timerEnd) this.handlePhaseTimeout(phase, true);
+  }
+
   addBot() {
       const store = useGameStore.getState();
       if (store.myId !== store.hostId) return;
 
       const botId = generateShortId(); // Random ID for bot
-      const botName = generateBotName(Object.values(store.players).map(p => p.name));
+      const botName = generateBotName([...Object.values(store.players), store.spectator].flatMap(p => p?.name ?? []));
 
       const newBot: Player = {
           id: botId,
@@ -1539,7 +1647,7 @@ class NetworkManager {
           // Random delay for bot actions
           const delay = Math.random() * (store.settings.nightDuration * 0.8 * 1000);
           
-          setTimeout(async () => {
+          this.botTurn(async () => {
               // Re-check if bot is still alive (unlikely to change during night start, but good practice)
               if (!store.players[bot.id]?.isAlive) return;
 
@@ -1770,10 +1878,9 @@ class NetworkManager {
           // Random delay for bot votes
           const delay = Math.random() * left * (this.activeModeId === 'deadlock' ? 0.35 : 0.8);
           
-          setTimeout(async () => {
+          this.botTurn(async () => {
               // Re-check alive status
               if (!store.players[bot.id]?.isAlive) return;
-              if (useGameStore.getState().phase !== 'voting') return;
 
               const modeRole = this.modeRoles[bot.id] || '';
               const targetId = await getBotDayVote(
@@ -1850,7 +1957,7 @@ class NetworkManager {
       if (this.activeModeId === 'deadlock' && store.phase === 'voting') {
           const waiting = Object.values(store.players).some(p =>
               p.isAlive && (p.isBot || p.isOnline !== false) && !(p.id in this.dayVotes));
-          if (!waiting) setTimeout(() => this.handlePhaseTimeout('voting'), 1800);
+          if (!waiting) setTimeout(() => this.handlePhaseTimeout('voting', true), 1800);
       }
   }
 
@@ -1971,8 +2078,14 @@ class NetworkManager {
       },
       toAll: message => {
           this.broadcast(message);
+          // A watching host is sent the truth instead. See `toWatcher`.
+          if (message.type === 'DL_TICK' && isWatching(useGameStore.getState())) return;
           stationWorld.receive(message);
       },
+      toWatcher: message => {
+          if (isWatching(useGameStore.getState())) stationWorld.receive(message);
+      },
+      watched: () => isWatching(useGameStore.getState()),
       toOne: (id, message) => {
           const store = useGameStore.getState();
           if (id === store.myId) stationWorld.receive(message);
@@ -2246,8 +2359,7 @@ class NetworkManager {
       const duration = (store.settings.verdictDuration ?? 30) * 1000;
 
       bots.forEach(bot => {
-          setTimeout(() => {
-              if (useGameStore.getState().phase !== 'trial_verdict') return;
+          this.botTurn(() => {
               const role = (store.allRoles || {})[bot.id];
               const accusedRole = (store.allRoles || {})[accusedId];
 
@@ -2447,7 +2559,8 @@ class NetworkManager {
       for (const p of Object.values(store.players)) {
         if (p.isBot || p.id === store.myId) continue;
         this.sendMessage(p.id, {
-          type: 'PLAYER_UPDATE', senderId: store.myId, payload: { players: this.rosterFor(p.id) }
+          type: 'PLAYER_UPDATE', senderId: store.myId,
+          payload: { players: this.rosterFor(p.id), spectator: store.spectator }
         });
       }
       return;
@@ -2455,7 +2568,7 @@ class NetworkManager {
     const msg: NetworkMessage = {
       type: 'PLAYER_UPDATE',
       senderId: store.myId,
-      payload: { players: store.players }
+      payload: { players: store.players, spectator: store.spectator }
     };
     this.broadcast(msg);
   }
@@ -2544,13 +2657,18 @@ class NetworkManager {
               // Reconnecting player
               store.updatePlayer(message.senderId, { isOnline: true });
           } else {
+              // A host who was watching, lost the room to somebody else, and is
+              // back. They were never dealt in, so they sit with the dead until
+              // the next game.
+              const wasWatching = store.spectator?.id === message.senderId;
+              if (wasWatching) store.setSpectator(null);
               // New player
               const newPlayer: Player = {
                 id: message.senderId,
                 name: message.payload.name,
                 isHost: false,
                 isOnline: true,
-                isAlive: true,
+                isAlive: !wasWatching || store.phase === 'lobby',
               };
               store.addPlayer(newPlayer);
           }
@@ -2569,6 +2687,7 @@ class NetworkManager {
         this.clearPendingJoin();
         store.setHostId(message.payload.hostId);
         store.setPlayers(message.payload.players);
+        store.setSpectator(message.payload.spectator ?? null);
         store.setPhase(message.payload.phase);
         store.setSettings(message.payload.settings);
         store.setGameMode(message.payload.gameMode ?? 'classic_mafia');
@@ -2576,6 +2695,7 @@ class NetworkManager {
 
       case 'PLAYER_UPDATE':
         store.setPlayers(message.payload.players);
+        store.setSpectator(message.payload.spectator ?? null);
         break;
 
       case 'SETTINGS_UPDATE':
@@ -2744,7 +2864,7 @@ class NetworkManager {
                       .map(([id]) => id);
 
                   // If Host is Mafia, see it
-                  if (store.myRole === 'mafia') {
+                  if (store.myRole === 'mafia' || isWatching(store)) {
                       store.addMessage(message.payload);
                   }
 
@@ -2974,13 +3094,16 @@ class NetworkManager {
     // through that path, so a dead host would otherwise still be heard.
     const me = store.players[store.myId];
     if (channel === 'global' && me && !me.isAlive) return;
+    // A watching host knows who everybody is, so they keep quiet until it is over.
+    const { spectator } = store;
+    if (!me && spectator && store.phase !== 'lobby' && store.phase !== 'game_over') return;
     const chatMsg: NetworkMessage = {
       type: 'CHAT_MESSAGE',
       senderId: store.myId,
       payload: {
         id: Math.random().toString(36).substring(2, 10),
         senderId: store.myId,
-        senderName: store.players[store.myId]?.name || 'Unknown',
+        senderName: me?.name ?? spectator?.name ?? 'Unknown',
         content,
         timestamp: Date.now(),
         channel
@@ -3120,6 +3243,7 @@ class NetworkManager {
           payload: {
               hostId: store.myId,
               players: this.rosterFor(playerId),
+              spectator: store.spectator,
               phase: store.phase,
               settings: store.settings,
               gameMode: store.gameMode,

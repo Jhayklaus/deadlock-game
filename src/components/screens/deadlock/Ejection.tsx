@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useGameStore } from '../../../lib/store';
 import { stationScore } from '../../../lib/station/score';
 import CrewPortrait from './CrewPortrait';
+import { networkManager } from '../../../lib/network';
 
 /** Out of the airlock they go. Or nobody does. */
 export default function Ejection() {
@@ -22,6 +23,8 @@ export default function Ejection() {
 
   if (!result) return null;
   const gone = result.eliminatedId ? players[result.eliminatedId] : null;
+  // A watching host already knows, so there is no use being coy about it.
+  const role = result.revealedRole ?? (gone && networkManager.observe()?.roleNames[gone.id]);
 
   return createPortal(
     <div data-theme="deadlock" className="fixed inset-0 z-50 overflow-hidden bg-[#03060b] font-sans" role="status">
@@ -43,7 +46,7 @@ export default function Ejection() {
         </h2>
         <p className="mx-auto mt-4 max-w-md text-[1rem] leading-relaxed text-slate-300">
           {gone
-            ? result.revealedRole ? `Their role: ${result.revealedRole}.` : 'Whether that was the right call, the station will tell you.'
+            ? role ? `Their role: ${role}.` : 'Whether that was the right call, the station will tell you.'
             : result.resultText}
         </p>
       </div>

@@ -136,6 +136,41 @@ Things a player should not know are not sent, rather than sent and hidden:
 - Someone who drops keeps their share of the tasks for 25 seconds. After that it
   stops counting, so one lost player cannot make the crew's win impossible.
 
+## Watching
+
+The host can choose **Watch** in the lobby, in any mode. They run the room but are
+not in the game: no role, no vote, no place in the headcount.
+
+On the station they get the same picture the players do with nothing hidden. It
+is lit from end to end, vents are see-through, and a Mimic is labelled with their
+own name and who they look like. Beside it is everyone aboard with their role,
+their tasks, their cooldown and what they are doing, which for a bot includes
+where it is heading and why. A log keeps what really happened. Follow somebody to
+see how far they can see and the way they mean to walk.
+
+| | |
+|---|---|
+| Follow somebody | Click them, or their row |
+| Next or previous player | Right and left arrows |
+| Whole station | Esc |
+| Look around | Drag |
+| Zoom | Wheel, pinch, or + and - |
+
+In meetings, and in every phase of the other modes, one table shows each player's
+role, what they know and what they are choosing as they choose it, with every chat
+channel to read. When everyone playing is a bot, **Skip ahead** has them all act
+at once and moves on. It is not offered while a person is playing.
+
+- `src/components/watching/` holds the lobby switch, the table and the read-only
+  chat. `deadlock/Watch.tsx` is the station, `render/camera.ts` its camera.
+- A watching host is not in `players` at all, only in `spectator`, so nothing
+  that deals, counts or votes had to learn about them.
+- Nothing extra is sent to anybody who is playing. The view reads `networkManager.observe()`,
+  which is what the host's browser holds anyway, and is null for anyone else.
+- Everyone else is told in the lobby that the host is only watching.
+- If a watching host leaves for good, the game passes to a player as usual, and
+  that player goes on playing. They do not get the view.
+
 ## Balance
 
 Who wins with nothing but bots at the table, 150 simulated games each, on

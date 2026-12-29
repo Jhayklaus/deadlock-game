@@ -174,7 +174,7 @@ export default function Meeting() {
 }
 
 /** The card that slams down when a meeting is called. */
-function CallSplash() {
+export function CallSplash() {
   const { call, players } = useGameStore(state => ({ call: state.deadlock.lastMeeting, players: state.players }));
   const colors = useSuits();
   const [show, setShow] = useState(() => !!call && Date.now() - call.at < SPLASH_MS);

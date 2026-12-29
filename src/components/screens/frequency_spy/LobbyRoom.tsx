@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button';
 import { Badge } from '../../ui/Badge';
 import { Modal } from '../../ui/Modal';
 import { VoiceRoomBar } from '../../VoiceRoom';
+import HostSeat from '../../watching/HostSeat';
 
 export default function LobbyRoom() {
   const {
@@ -54,6 +55,7 @@ export default function LobbyRoom() {
               </div>
               <Badge variant={canStart ? "success" : "default"} className="font-share-tech">{playerCount} / {minPlayers} MIN</Badge>
             </div>
+            <HostSeat className="mb-4" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[500px] overflow-y-auto custom-scrollbar pr-2">
               {Object.values(players).map(player => (
                 <div key={player.id} className={clsx(
@@ -88,6 +90,7 @@ export default function LobbyRoom() {
                 </div>
               ))}
             </div>
+
           </Card>
           <div className="hidden xl:block">
             <Card variant="glass" padding="none" className="overflow-hidden border-cyan-900/25"><GameSettingsUI /></Card>

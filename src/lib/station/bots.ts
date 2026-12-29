@@ -135,6 +135,54 @@ export class StationBots {
     return this.host.port.players()[id]?.name ?? 'someone';
   }
 
+  // ── For whoever is watching ───────────────────────────────────────────────
+
+  /** What a bot has in mind, in a few words. Null for anyone who is not one. */
+  doing(id: string): string | null {
+    const b = this.brains[id];
+    const { host } = this;
+    if (!b || !host.port.players()[id]?.isBot) return null;
+    const { goal } = b;
+    const there = b.path.length === 0;
+    const end = b.path[b.path.length - 1];
+    switch (goal?.kind) {
+      case 'task':
+      case 'fake': {
+        const name = getConsole(goal.id, host.map)?.name ?? 'a console';
+        if (goal.kind === 'task') return there ? `Working: ${name}` : `Off to do a task: ${name}`;
+        return there ? `Pretending to work: ${name}` : `Off to pretend: ${name}`;
+      }
+      case 'fix': {
+        const what = host.state?.sabotage?.kind === 'reactor' ? 'the reactor' : 'the lights';
+        return there ? `Fixing ${what}` : `Running to fix ${what}`;
+      }
+      case 'body': return `Going to report ${this.name(goal.id)}'s body`;
+      case 'eat': return `Going to eat ${this.name(goal.id)}'s body`;
+      case 'lie': return 'Looking for a spot to play dead';
+      case 'button': return 'Heading for the emergency button';
+      case 'hunt': return `Hunting ${this.name(goal.id)}`;
+      case 'vent': return 'Making for a vent';
+      case 'roam': return end ? `Walking to ${placeAt(host.map, end.x, end.y).name}` : 'Wandering';
+      default:
+        return b.bodyNoticedAt && b.corpse ? `Staring at ${this.name(b.corpse.id)}'s body` : 'Looking around';
+    }
+  }
+
+  /** The way it means to walk from here. */
+  route(id: string): ReadonlyArray<{ x: number; y: number }> {
+    return this.brains[id]?.path ?? [];
+  }
+
+  /** Who it trusts least, out of 100, if it has a reason to doubt anybody. Impostors know, so they do not wonder. */
+  suspect(id: string): { id: string; doubt: number } | null {
+    const b = this.brains[id];
+    if (!b || this.host.isImpostor(id)) return null;
+    const [top] = this.living()
+      .filter(o => o !== id && (b.suspicion[o] ?? 0) >= 10)
+      .sort((x, y) => b.suspicion[y] - b.suspicion[x]);
+    return top ? { id: top, doubt: Math.round(b.suspicion[top]) } : null;
+  }
+
   // ── Every tick ────────────────────────────────────────────────────────────
 
   step(dt: number, now: number) {

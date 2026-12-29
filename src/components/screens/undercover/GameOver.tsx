@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useGameStore } from '../../../lib/store';
+import { isWatching, useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
 import ChatBox from '../../ChatBox';
@@ -9,7 +9,7 @@ import { clsx } from 'clsx';
 import { didIWin } from '../../../lib/winner';
 
 export default function GameOver() {
-  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, myId, hostId, allModeRoles } = useGameStore(state => ({
+  const { modeWinnerId, modeWinnerLabel, modeWinnerDescription, players, myId, hostId, allModeRoles, watching } = useGameStore(state => ({
     modeWinnerId: state.modeWinnerId,
     modeWinnerLabel: state.modeWinnerLabel,
     modeWinnerDescription: state.modeWinnerDescription,
@@ -17,6 +17,7 @@ export default function GameOver() {
     myId: state.myId,
     hostId: state.hostId,
     allModeRoles: state.allModeRoles,
+    watching: isWatching(state),
   }));
 
   useEffect(() => { soundManager.playVictorySound(); }, []);
@@ -36,15 +37,15 @@ export default function GameOver() {
         <div className="p-6 md:p-12 text-center border-b border-amber-800/30 relative overflow-hidden">
           <div className="absolute inset-0 opacity-10" style={{ backgroundColor: undercoverWon ? '#f59e0b' : '#10b981' }} />
           <div className="relative z-10 flex flex-col items-center">
-            {iWon ? <Trophy size={64} className="text-amber-400 mb-6" /> : <Skull size={64} className="text-amber-700 mb-6" />}
+            {iWon || watching ? <Trophy size={64} className="text-amber-400 mb-6" /> : <Skull size={64} className="text-amber-700 mb-6" />}
             <div className="flex items-center gap-3 mb-4">
               <Eye size={28} className={winnerColor} />
               <h2 className={clsx("text-4xl md:text-6xl font-black uppercase drop-shadow-lg font-oswald tracking-widest", winnerColor)}>
                 {modeWinnerLabel ?? (undercoverWon ? 'Undercover Wins!' : 'Town Wins!')}
               </h2>
             </div>
-            <p className={clsx("text-2xl font-bold tracking-widest uppercase font-oswald", iWon ? "text-amber-300" : "text-amber-700")}>
-              {iWon ? 'Mission Success' : 'Cover Blown'}
+            <p className={clsx("text-2xl font-bold tracking-widest uppercase font-oswald", iWon || watching ? "text-amber-300" : "text-amber-700")}>
+              {watching ? 'You were watching' : iWon ? 'Mission Success' : 'Cover Blown'}
             </p>
             {modeWinnerDescription && (
               <p className="text-amber-300/60 mt-4 max-w-md font-oswald">{modeWinnerDescription}</p>

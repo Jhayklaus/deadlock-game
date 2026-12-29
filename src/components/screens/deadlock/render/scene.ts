@@ -10,8 +10,10 @@ import type { StationDoor, StationProp } from '../../../../data/stationMaps';
 import { WALL_HEIGHT } from '../../../../data/stationMaps';
 import { sightOutline } from '../../../../lib/station/geometry';
 import type { stationWorld } from '../../../../lib/station/world';
+import type { StationState } from '../../../../lib/station/state';
 import { faceOf } from '../../../../lib/station/state';
 import type { StationRole } from '../../../../data/stationRoles';
+import { sideOf, stationRole } from '../../../../data/stationRoles';
 import type { DeadlockView, Player } from '../../../../lib/types';
 import { consoleGlow, drawConsole, drawCore, drawProp, PROP_MARGIN } from './propArt';
 import type { Look } from './crewArt';
@@ -29,11 +31,29 @@ export interface SceneFacts {
   players: Record<string, Player>;
   deadlock: DeadlockView;
   calm: boolean;
+  /** Set for a host who is watching instead of playing. Everything is lit, and nobody is `me`. */
+  watch?: WatchFacts;
+}
+
+export interface WatchFacts {
+  /** The middle of the picture in world units, and CSS pixels to a unit. */
+  camera: { x: number; y: number; scale: number };
+  station: StationState;
+  /** Whoever the camera is on: how far they see, and where they mean to go. */
+  focus: { id: string; sight: number; route: ReadonlyArray<{ x: number; y: number }> } | null;
 }
 
 /** World units to CSS pixels. Everyone gets a similar view, whatever the screen. */
 export function viewScale(width: number, height: number): number {
   return Math.min(Math.max(width / 1280, height / 760), Math.min(width, height) / 540);
+}
+
+/** People never get smaller on screen than this, however far out the camera is. */
+const SMALLEST_PERSON = 27;
+
+/** The scale to paint fixed things at while the camera zooms: the next step up of a short ladder. */
+function detailFor(scale: number): number {
+  return Math.pow(1.45, Math.ceil(Math.log(scale) / Math.log(1.45) - 0.001));
 }
 
 export class StationScene {
@@ -57,14 +77,19 @@ export class StationScene {
   draw(ctx: Ctx, cssW: number, cssH: number, dpr: number, dt: number, time: number, facts: SceneFacts) {
     const { world, cam } = this;
     const { me } = world;
-    const scale = viewScale(cssW, cssH) * dpr;
+    const { watch } = facts;
+    const scale = (watch?.camera.scale ?? viewScale(cssW, cssH)) * dpr;
+    const detail = watch ? detailFor(scale) : scale;
     const W = cssW * dpr;
     const H = cssH * dpr;
 
     // Camera: straight to the spot on a jump, otherwise a short trail behind.
     const goX = me.x;
     const goY = me.y - 24;
-    if (!cam.set || Math.hypot(goX - cam.x, goY - cam.y) > 420) {
+    if (watch) {
+      cam.x = watch.camera.x;
+      cam.y = watch.camera.y;
+    } else if (!cam.set || Math.hypot(goX - cam.x, goY - cam.y) > 420) {
       cam.x = goX; cam.y = goY; cam.set = true;
     } else {
       const k = 1 - Math.exp(-dt * 9);
@@ -76,20 +101,26 @@ export class StationScene {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawSpace(ctx, W, H, dpr);
-    this.tiles.draw(ctx, left, top, scale, W, H);
+    this.tiles.draw(ctx, left, top, scale, W, H, detail);
 
     ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
     this.drawFloorSigns(ctx, facts, time);
-    this.drawStanding(ctx, facts, time, dt, scale, { left, top, right: left + W / scale, bottom: top + H / scale });
+    if (watch) this.drawFocus(ctx, watch, time);
+    this.drawStanding(ctx, facts, time, dt, detail, { left, top, right: left + W / scale, bottom: top + H / scale });
     this.drawEffects(ctx);
 
     if (facts.alive) this.drawDark(ctx, facts, scale, left, top, W, H);
 
     ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
-    this.drawScan(ctx, facts);
-    this.drawNames(ctx, facts, scale, dpr);
+    if (watch) {
+      this.drawWatchLabels(ctx, facts, watch, scale, dpr);
+    } else {
+      this.drawScan(ctx, facts);
+      this.drawNames(ctx, facts, scale, dpr);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.drawArrows(ctx, facts, scale, left, top, W, H, dpr, time);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.drawArrows(ctx, facts, scale, left, top, W, H, dpr, time);
     this.drawAlarm(ctx, facts, W, H, dt, time);
   }
 
@@ -158,11 +189,12 @@ export class StationScene {
   }
 
   private drawStanding(
-    ctx: Ctx, facts: SceneFacts, time: number, dt: number, scale: number,
+    ctx: Ctx, facts: SceneFacts, time: number, dt: number, detail: number,
     view: { left: number; top: number; right: number; bottom: number }
   ) {
     const { world } = this;
-    const { deadlock: dl } = facts;
+    const { deadlock: dl, watch } = facts;
+    const size = watch ? enlarged(watch.camera.scale) : 1;
     const list: Array<{ y: number; draw: () => void }> = [];
     const visible = (x: number, y: number, pad = 160) =>
       x > view.left - pad && x < view.right + pad && y > view.top - pad && y < view.bottom + pad + 60;
@@ -173,7 +205,7 @@ export class StationScene {
         y: p.y + p.d,
         draw: () => {
           if (p.kind === 'core') { drawCore(ctx, p, time, dl.sabotage?.kind === 'reactor'); return; }
-          const s = this.sprite(p, scale);
+          const s = this.sprite(p, detail);
           ctx.drawImage(s.canvas, s.x, s.y, s.w, s.h);
         },
       });
@@ -196,13 +228,16 @@ export class StationScene {
     for (const b of dl.bodies) {
       if (!visible(b.x, b.y)) continue;
       const shown = !facts.alive || world.inSight(b.x, b.y);
-      if (shown) list.push({ y: b.y - 6, draw: () => at(ctx, b.x, b.y, 1, () => drawBody(ctx, dl.colors[b.playerId] ?? 0, time)) });
+      if (shown) list.push({ y: b.y - 6, draw: () => at(ctx, b.x, b.y, 1, () => drawBody(ctx, dl.colors[b.playerId] ?? 0, time), size) });
     }
 
     for (const a of world.actors.values()) {
       if (a.shown <= 0.01 || !visible(a.x, a.y)) continue;
-      const look = { suit: dl.colors[faceOf(a.id)] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
-      list.push({ y: a.y, draw: () => at(ctx, a.x, a.y, a.shown, () => drawPerson(ctx, look, a.ghost)) });
+      const face = watch?.station.disguises[a.id] ?? faceOf(a.id);
+      const look = { suit: dl.colors[face] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
+      // Down a vent, but the watcher can see through the floor.
+      const alpha = watch?.station.vent[a.id] ? a.shown * 0.45 : a.shown;
+      list.push({ y: a.y, draw: () => at(ctx, a.x, a.y, alpha, () => drawPerson(ctx, look, a.ghost), size) });
     }
 
     if (!world.vent && world.seq >= 0) {
@@ -395,6 +430,114 @@ export class StationScene {
     }
   }
 
+  /** What the person the camera is on can see, and the way they are going. */
+  private drawFocus(ctx: Ctx, watch: WatchFacts, time: number) {
+    const { focus, station } = watch;
+    const actor = focus && this.world.actors.get(focus.id);
+    if (!focus || !actor || actor.ghost) return;
+    const px = 1 / watch.camera.scale;
+    const glow = SIDE_COLOURS[sideOf(station.roles[focus.id])];
+
+    if (!station.vent[focus.id]) {
+      const outline = sightOutline(this.world.geo, actor.x, actor.y, focus.sight, this.world.shutNow());
+      ctx.beginPath();
+      for (let i = 0; i < outline.length; i += 2) {
+        if (i) ctx.lineTo(outline[i], outline[i + 1]); else ctx.moveTo(outline[i], outline[i + 1]);
+      }
+      ctx.closePath();
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = glow;
+      ctx.fill();
+      ctx.globalAlpha = 0.4;
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = 1.5 * px;
+      ctx.stroke();
+    }
+
+    const end = focus.route[focus.route.length - 1];
+    if (end) {
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 2.5 * px;
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([7 * px, 7 * px]);
+      ctx.lineDashOffset = -time * 26 * px;
+      ctx.beginPath();
+      ctx.moveTo(actor.x, actor.y);
+      for (const p of focus.route) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(end.x, end.y, 5 * px, 0, 7);
+      ctx.fillStyle = '#fde68a';
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 2.5 * px;
+    const size = enlarged(watch.camera.scale);
+    ctx.beginPath(); ctx.ellipse(actor.x, actor.y + 1, 26 * size, 12 * size, 0, 0, 7); ctx.stroke();
+  }
+
+  /** Names in the colour of whose side they are really on, with the role underneath. */
+  private drawWatchLabels(ctx: Ctx, facts: SceneFacts, watch: WatchFacts, scale: number, dpr: number) {
+    const { station, focus, camera } = watch;
+    const size = enlarged(camera.scale);
+    const far = camera.scale < 0.3;
+    const line = (text: string, x: number, y: number, px: number, colour: string, alpha: number) => {
+      ctx.font = `600 ${(px * dpr) / scale}px Inter, system-ui, sans-serif`;
+      ctx.lineWidth = (3.4 * dpr) / scale;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = 'rgba(3,8,12,0.88)';
+      ctx.fillStyle = colour;
+      ctx.strokeText(text, x, y);
+      ctx.fillText(text, x, y);
+      ctx.globalAlpha = 1;
+    };
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+
+    if (camera.scale < 0.24) {
+      // Too far out to read the signs on the floor.
+      for (const r of this.world.map.rooms) line(r.name, r.centre[0], r.centre[1] + 6, 10, 'rgba(226,240,238,0.9)', 0.55);
+    }
+    const u = dpr / scale;
+    for (const b of facts.deadlock.bodies) {
+      line(facts.players[b.playerId]?.name ?? '', b.x, b.y - 26 * size - 2 * u, far ? 10 : 12, '#94a3b8', 1);
+    }
+    /** Labels already down, so that people standing together do not talk over each other. */
+    const taken: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
+    const people = [...this.world.actors.values()].sort((a, b) => b.y - a.y || (a.id < b.id ? -1 : 1));
+    for (const a of people) {
+      const name = facts.players[a.id]?.name;
+      if (!name) continue;
+      const colour = SIDE_COLOURS[sideOf(station.roles[a.id])];
+      const mask = station.disguises[a.id];
+      const note = a.ghost ? 'ghost'
+        : mask ? `looks like ${facts.players[mask]?.name ?? 'somebody else'}`
+        : station.vent[a.id] ? 'in a vent'
+        : null;
+      const under = note ?? (far && focus?.id !== a.id ? null : stationRole(station.roles[a.id]).name);
+      ctx.font = `600 ${(far ? 11 : 13.5) * u}px Inter, system-ui, sans-serif`;
+      const half = Math.max(ctx.measureText(name).width, under ? ctx.measureText(under).width * 0.85 : 0) / 2;
+      const tall = (under ? 25 : 13) * u;
+      let top = a.y - 86 * size;
+      // Up past whatever is in the way, lowest first.
+      for (const t of taken) {
+        if (a.x + half > t.x0 && a.x - half < t.x1 && top > t.y0 && top - tall < t.y1) top = t.y0 - u;
+      }
+      taken.push({ x0: a.x - half, x1: a.x + half, y0: top - tall, y1: top });
+      taken.sort((p, q) => q.y1 - p.y1);
+      if (under) {
+        line(name, a.x, top - 12 * u, far ? 11 : 13.5, colour, a.ghost ? 0.7 : 1);
+        line(under, a.x, top, far ? 9.5 : 11, note ? '#fde68a' : '#cbd5e1', a.ghost ? 0.7 : 1);
+      } else {
+        line(name, a.x, top, far ? 11 : 13.5, colour, a.ghost ? 0.7 : 1);
+      }
+    }
+  }
+
   /** Pointers at the edge of the screen for things you are needed at. */
   private drawArrows(
     ctx: Ctx, facts: SceneFacts, scale: number, left: number, top: number, W: number, H: number, dpr: number, time: number
@@ -463,9 +606,15 @@ function drawPerson(ctx: Ctx, look: Look, ghost: boolean) {
   else drawCrew(ctx, look);
 }
 
-function at(ctx: Ctx, x: number, y: number, alpha: number, draw: () => void) {
+/** How much bigger than life to draw people, so that they can still be told apart from far out. */
+function enlarged(scale: number): number {
+  return Math.max(1, SMALLEST_PERSON / (84 * scale));
+}
+
+function at(ctx: Ctx, x: number, y: number, alpha: number, draw: () => void, size = 1) {
   ctx.save();
   ctx.translate(x, y);
+  if (size !== 1) ctx.scale(size, size);
   ctx.globalAlpha = alpha;
   draw();
   ctx.restore();

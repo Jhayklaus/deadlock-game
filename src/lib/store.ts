@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { GameState, Player, PlayerId, GamePhase, Role, GameSettings, ChatMessage, GameModeId, ModeRoleId, UiScreen, ClassicWinner, Verdict, DeadlockView } from './types';
+import { GameState, Player, PlayerId, GamePhase, Role, GameSettings, ChatMessage, GameModeId, ModeRoleId, UiScreen, ClassicWinner, Verdict, DeadlockView, Spectator } from './types';
 import { DEFAULT_STATION_MAP } from '../data/stationMaps';
 
 interface GameActions {
@@ -13,6 +13,7 @@ interface GameActions {
   updatePlayer: (id: PlayerId, updates: Partial<Player>) => void;
   removePlayer: (id: PlayerId) => void;
   setPlayers: (players: Record<PlayerId, Player>) => void;
+  setSpectator: (spectator: Spectator | null) => void;
   setPhase: (phase: GamePhase) => void;
   setError: (error: string | null) => void;
   setMyRole: (role: Role, mafiaPartners?: PlayerId[]) => void;
@@ -131,6 +132,7 @@ const initialState: GameState = {
   pendingJoinCode: null,
   joinWaiting: false,
   players: {},
+  spectator: null,
   phase: 'lobby',
   error: null,
   myRole: null,
@@ -205,6 +207,7 @@ export const useGameStore = create<GameState & GameActions>()(
       }),
 
       setPlayers: (players) => set({ players }),
+      setSpectator: (spectator) => set({ spectator }),
       setPhase: (phase) => set({ phase }),
       setError: (error) => set({ error }),
       
@@ -367,6 +370,7 @@ export const useGameStore = create<GameState & GameActions>()(
         myId: state.myId,
         roomCode: state.roomCode,
         players: state.players,
+        spectator: state.spectator,
         phase: state.phase,
         myRole: state.myRole,
         mafiaPartners: state.mafiaPartners,
@@ -404,3 +408,13 @@ export const useGameStore = create<GameState & GameActions>()(
     }
   )
 );
+
+/**
+ * Is this the host, sitting the game out?
+ *
+ * They are the one person allowed to see everything, because they hold it all
+ * anyway and have nothing to do with it. Losing the room to another host ends
+ * that, whatever seat they had.
+ */
+export const isWatching = (state: Pick<GameState, 'spectator' | 'myId' | 'hostId'>): boolean =>
+  !!state.spectator && state.spectator.id === state.myId && state.myId === state.hostId;

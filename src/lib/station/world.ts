@@ -89,6 +89,8 @@ class StationWorld {
   busy = false;
   /** A Jester lying on the floor. Walking gets them up again. */
   lying = false;
+  /** Nobody is playing from here, so nothing is out of sight. Outlives a reset. */
+  watching = false;
 
   hud: Hud = EMPTY_HUD;
   private listeners = new Set<() => void>();
@@ -326,6 +328,7 @@ class StationWorld {
 
   /** Is a spot inside this player's view? */
   inSight(x: number, y: number, shut = this.shutNow()): boolean {
+    if (this.watching) return true;
     if (Math.hypot(x - this.me.x, y - this.me.y) > this.sight) return false;
     return canSee(this.geo, this.me.x, this.me.y, x, y, shut);
   }

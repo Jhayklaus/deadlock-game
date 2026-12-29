@@ -9,6 +9,8 @@ export interface ModeScreens {
   impostorGuess?: ComponentType;
   /** Deadlock: the station map, shown during the roaming phase. */
   station?: ComponentType;
+  /** The same place, for a host who is watching instead of playing. */
+  watchStation?: ComponentType;
   /** Replaces the shared vote-result screen. */
   elimination?: ComponentType;
 }
@@ -47,6 +49,7 @@ const screenRegistry: Record<GameModeId, ModeScreens> = {
     dayPhase: lazy(() => import('./deadlock/Meeting')),
     gameOver: lazy(() => import('./deadlock/GameOver')),
     station: lazy(() => import('./deadlock/Station')),
+    watchStation: lazy(() => import('./deadlock/Watch')),
     elimination: lazy(() => import('./deadlock/Ejection')),
   },
 };

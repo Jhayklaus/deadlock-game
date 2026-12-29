@@ -94,6 +94,7 @@ export default function ModeGuide({ modeId, isOpen, onClose }: ModeGuideProps) {
       <div
         role="dialog"
         aria-modal="true"
+        data-takes-keys
         aria-label={`How to play ${guide.name}`}
         className="relative flex max-h-[92dvh] w-full max-w-lg animate-pop flex-col overflow-hidden rounded-[32px] bg-base solid-shadow-lg sideways:max-w-3xl sideways:flex-row"
       >

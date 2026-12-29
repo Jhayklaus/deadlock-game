@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
 import { isWatching, useGameStore } from '../lib/store';
-import { soundManager } from '../lib/sound';
 import { classicWon } from '../lib/winner';
 import type { ClassicWinner } from '../lib/types';
 import { roleLook } from '../data/roleLook';
@@ -21,7 +19,6 @@ export default function GameOver() {
     myId: state.myId,
     watching: isWatching(state),
   }));
-  useEffect(() => { soundManager.playVictorySound(); }, []);
   if (!winner || !roles) return null;
 
   const won = (id: string) => classicWon(winner, roles[id], alsoWon.includes(id));

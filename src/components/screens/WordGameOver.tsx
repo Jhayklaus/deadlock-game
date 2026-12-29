@@ -1,6 +1,4 @@
-import { useEffect } from 'react';
 import { isWatching, useGameStore } from '../../lib/store';
-import { soundManager } from '../../lib/sound';
 import { didIWin, roleWon, winVerb } from '../../lib/winner';
 import { Ending } from '../game/Ending';
 
@@ -13,7 +11,6 @@ export default function WordGameOver() {
     myId: state.myId,
     watching: isWatching(state),
   }));
-  useEffect(() => { soundManager.playVictorySound(); }, []);
 
   return (
     <Ending

@@ -1,10 +1,8 @@
-import { useEffect } from 'react';
 import { clsx } from 'clsx';
 import { Check, Minus, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
-import { soundManager } from '../lib/sound';
 import type { Verdict } from '../lib/types';
 import { BustArt, Prop } from './art';
 import { Card } from './ui/Card';
@@ -32,7 +30,6 @@ export default function TrialPhase() {
     myVerdict: state.myVerdict,
   }));
 
-  useEffect(() => { soundManager.playPhaseChange(); }, [phase]);
 
   const accused = accusedId ? players[accusedId] : null;
   if (!accused) return null;

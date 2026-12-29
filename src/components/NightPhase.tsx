@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Crosshair } from 'lucide-react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
-import { soundManager } from '../lib/sound';
 import { getNightAbility } from '../lib/nightRoles';
 import { isMafiaRole } from '../lib/types';
 import MyRoleBanner from './MyRoleBanner';
@@ -28,7 +27,6 @@ export default function NightPhase() {
     mafiaPartners: state.mafiaPartners,
   }));
 
-  useEffect(() => { soundManager.playPhaseChange(); }, []);
 
   const [target, setTarget] = useState<string | null>(null);
   const [second, setSecond] = useState<string | null>(null);

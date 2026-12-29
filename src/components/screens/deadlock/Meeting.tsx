@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { Check, Info, Siren } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { useVoting } from '../../../hooks/useVoting';
-import { stationScore } from '../../../lib/station/score';
+import { score } from '../../../lib/score';
 import { getConsole, getStationRoom } from '../../../data/stationMaps';
 import { stationRole } from '../../../data/stationRoles';
 import type { Player } from '../../../lib/types';
@@ -154,7 +154,7 @@ export function CallSplash() {
 
   useEffect(() => {
     if (!show) return;
-    stationScore.sting(call?.bodyId ? 'report' : 'emergency');
+    score.sting(call?.bodyId ? 'report' : 'emergency');
     const t = setTimeout(() => setShow(false), SPLASH_MS);
     return () => clearTimeout(t);
   }, [show]);

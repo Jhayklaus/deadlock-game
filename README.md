@@ -41,9 +41,20 @@ The host sets each special role to Off, Maybe or Always in the lobby. What they
 all do, how the mode works, and how to add another map or role is in
 [docs/deadlock-live-station.md](docs/deadlock-live-station.md).
 
-Deadlock has its own soundtrack, which follows the game: it changes when the
-lights fail, when the reactor is melting down and when a body is reported. It is
-written as code in `scripts/deadlock_score.py`.
+## 🎵 Music
+
+Every game has a soundtrack of its own, which follows what is happening:
+
+| Game | Sounds like | Changes when |
+| :--- | :--- | :--- |
+| Classic Mafia | Sneaky jazz, and a lullaby at night | Night falls, somebody is found dead, somebody goes on trial |
+| Word Impostor | A game show played on marimbas | The vote opens, the Impostor gets a last guess |
+| Undercover | A spy film: twangy guitar and whistling | The vote opens, somebody is caught |
+| Frequency Spy | Late-night radio, with a morse key | The vote opens, somebody goes off the air |
+| Deadlock | A station that is not quite right | The lights fail, the reactor melts down, a body is reported |
+
+Nothing is sampled: each track is written as code in [`scripts/music`](scripts/music).
+What plays when, and how loud, is in [`src/data/soundtracks.ts`](src/data/soundtracks.ts).
 
 ## 🎮 Game Overview
 

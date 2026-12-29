@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore } from '../../../lib/store';
-import { stationScore } from '../../../lib/station/score';
+import { score } from '../../../lib/score';
 import { networkManager } from '../../../lib/network';
 import CrewPortrait from './CrewPortrait';
 
@@ -22,7 +22,7 @@ export default function Ejection() {
     []
   );
   const someoneGone = !!result?.eliminatedId;
-  useEffect(() => { if (someoneGone) stationScore.sting('eject'); }, [someoneGone]);
+  useEffect(() => { if (someoneGone) score.sting('eject'); }, [someoneGone]);
 
   if (!result) return null;
   const gone = result.eliminatedId ? players[result.eliminatedId] : null;

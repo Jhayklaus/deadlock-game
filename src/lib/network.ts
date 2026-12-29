@@ -5,7 +5,6 @@ import { isTownRole, isMafiaRole } from './types';
 import { distributeRoles } from './gameLogic';
 import { FACES, freeFace, savedFace, saveFace, takenFaces } from './faces';
 import { generateBotName, getBotNightAction, getBotDayVote, getBotChat } from './bots';
-import { soundManager } from './sound';
 import { getMode } from '../modes/registry';
 import { resolveNight, emptyNightActions, ABILITY_CHARGES } from './nightResolution';
 import type { SabotageKind, ConnectionState } from './types';
@@ -1894,10 +1893,6 @@ class NetworkManager {
     store.setTimerEnd(timerEnd);
     store.setLastNightResult(resultText);
 
-    if (outcome.deaths.length > 0) {
-        soundManager.playKillSound(); // Host plays too
-    }
-
     setTimeout(() => this.handlePhaseTimeout('day_discussion'), duration);
   }
 
@@ -2820,9 +2815,6 @@ class NetworkManager {
 
             if (message.payload.payload?.lastNightResult) {
                 store.setLastNightResult(message.payload.payload.lastNightResult);
-                if (message.payload.payload.lastNightResult.includes('died') || message.payload.payload.lastNightResult.includes('found dead')) {
-                    soundManager.playKillSound();
-                }
             }
             if (message.payload.payload?.eliminationResult) {
                 store.setEliminationResult(message.payload.payload.eliminationResult);

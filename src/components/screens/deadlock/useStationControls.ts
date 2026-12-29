@@ -67,8 +67,8 @@ export function useStationControls(onAction: (action: StationAction) => void, pa
         if (e.code === 'Escape') act.current('close');
         return;
       }
-      // The guide pages with the arrow keys and closes with Escape.
-      if (document.querySelector('[aria-label^="How to play"][role="dialog"]')) return;
+      // The guide pages with the arrow keys, and any window closes with Escape.
+      if (document.querySelector('[data-takes-keys]')) return;
       const move = MOVES[e.code];
       if (move) {
         // Arrow keys and page scrolling, or a puzzle's own sliders.

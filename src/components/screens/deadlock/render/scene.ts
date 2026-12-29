@@ -6,16 +6,16 @@
  * sheet with the player's line of sight cut out of it, so what you cannot see
  * is a shape on the floor and not just a circle round you.
  */
-import type { StationDoor, StationProp } from '../../../../data/stationMaps';
-import { WALL_HEIGHT } from '../../../../data/stationMaps';
-import { sightOutline } from '../../../../lib/station/geometry';
+import type { StationCamera, StationDoor, StationMap, StationProp } from '../../../../data/stationMaps';
+import { CAMERA_EYE, CAMERA_FRAME, WALL_HEIGHT } from '../../../../data/stationMaps';
+import { films, sightOutline } from '../../../../lib/station/geometry';
 import type { stationWorld } from '../../../../lib/station/world';
 import type { StationState } from '../../../../lib/station/state';
 import { faceOf } from '../../../../lib/station/state';
 import type { StationRole } from '../../../../data/stationRoles';
 import { sideOf, stationRole } from '../../../../data/stationRoles';
 import type { DeadlockView, Player } from '../../../../lib/types';
-import { consoleGlow, drawConsole, drawCore, drawProp, PROP_MARGIN } from './propArt';
+import { consoleGlow, drawCamera, drawConsole, drawCore, drawMonitorScreens, drawProp, PROP_MARGIN } from './propArt';
 import type { Look } from './crewArt';
 import { drawBody, drawCrew, drawGhost } from './crewArt';
 import { StationTiles } from './mapArt';
@@ -31,6 +31,8 @@ export interface SceneFacts {
   players: Record<string, Player>;
   deadlock: DeadlockView;
   calm: boolean;
+  /** Everyone talking that this player can hear. */
+  speaking?: ReadonlyArray<string>;
   /** Set for a host who is watching instead of playing. Everything is lit, and nobody is `me`. */
   watch?: WatchFacts;
 }
@@ -57,24 +59,80 @@ function detailFor(scale: number): number {
 }
 
 export class StationScene {
+  private map: StationMap;
   private tiles: StationTiles;
   private sprites = new Map<string, { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number }>();
   private spriteScale = 0;
   private fog = document.createElement('canvas');
-  private stars: HTMLCanvasElement;
+  private outside: HTMLCanvasElement;
   private cam = { x: 0, y: 0, set: false };
   private doorClose = 0;
   private lastSealed: string | null = null;
   private alarm = 0;
 
   constructor(private readonly world: World) {
+    this.map = world.map;
     this.tiles = new StationTiles(world.map, world.geo);
-    this.stars = paintStars();
+    this.outside = paintOutside(world.map);
     // The floor stencils need the font, which may arrive after the first tile.
     document.fonts?.ready.then(() => this.tiles.clear());
   }
 
+  /** The next game may be on the other map, and the first word from the host may say so. */
+  private visit() {
+    if (this.map === this.world.map) return;
+    this.map = this.world.map;
+    this.tiles = new StationTiles(this.map, this.world.geo);
+    this.outside = paintOutside(this.map);
+    this.sprites.clear();
+    this.cam.set = false;
+    this.doorClose = 0;
+  }
+
+  /**
+   * What one of the cameras can see: the same station, from somewhere else.
+   *
+   * Everybody's place is already known here, so nothing has to be sent for it.
+   * Whatever the camera cannot see round is left as dark as it is out there.
+   */
+  drawFeed(ctx: Ctx, w: number, h: number, dpr: number, time: number, camera: StationCamera, facts: SceneFacts) {
+    this.visit();
+    const { world } = this;
+    const scale = (w * dpr) / CAMERA_FRAME.w;
+    const W = w * dpr;
+    const H = h * dpr;
+    const left = camera.look[0] - CAMERA_FRAME.w / 2;
+    const top = camera.look[1] - H / scale / 2;
+    const shut = world.shutNow();
+    const seen = (x: number, y: number) => films(world.geo, camera, x, y, shut);
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#04070c';
+    ctx.fillRect(0, 0, W, H);
+    this.tiles.draw(ctx, left, top, scale, W, H);
+    ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    this.drawStanding(ctx, facts, time, 0.07, scale, { left, top, right: left + CAMERA_FRAME.w, bottom: top + H / scale }, seen);
+    this.drawEffects(ctx, seen);
+    this.drawShade(ctx, { x: camera.x, y: camera.y + CAMERA_EYE }, 900, 'rgba(2,5,8,0.88)', scale, left, top, W, H);
+
+    ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    ctx.font = `600 ${(11 * dpr) / scale}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = (3 * dpr) / scale;
+    ctx.strokeStyle = 'rgba(3,8,12,0.85)';
+    ctx.fillStyle = '#eef6f4';
+    for (const a of world.actors.values()) {
+      const name = facts.players[faceOf(a.id)]?.name;
+      if (!name || a.ghost || a.action === 3 || !seen(a.x, a.y)) continue;
+      ctx.strokeText(name, a.x, a.y - 88);
+      ctx.fillText(name, a.x, a.y - 88);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
   draw(ctx: Ctx, cssW: number, cssH: number, dpr: number, dt: number, time: number, facts: SceneFacts) {
+    this.visit();
     const { world, cam } = this;
     const { me } = world;
     const { watch } = facts;
@@ -100,14 +158,16 @@ export class StationScene {
     const top = cam.y - H / scale / 2;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.drawSpace(ctx, W, H, dpr);
+    if (this.map.look.outside === 'dust') this.drawDust(ctx, W, H, scale, left, top, facts.calm ? 0 : time);
+    else this.drawSpace(ctx, W, H, dpr);
     this.tiles.draw(ctx, left, top, scale, W, H, detail);
 
     ctx.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
     this.drawFloorSigns(ctx, facts, time);
+    this.drawCameras(ctx, facts, time);
     if (watch) this.drawFocus(ctx, watch, time);
     this.drawStanding(ctx, facts, time, dt, detail, { left, top, right: left + W / scale, bottom: top + H / scale });
-    this.drawEffects(ctx);
+    this.drawEffects(ctx, (x, y) => world.inSight(x, y));
 
     if (facts.alive) this.drawDark(ctx, facts, scale, left, top, W, H);
 
@@ -127,12 +187,41 @@ export class StationScene {
   private drawSpace(ctx: Ctx, W: number, H: number, dpr: number) {
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, W, H);
-    const size = this.stars.width * dpr * 0.75;
+    const size = this.outside.width * dpr * 0.75;
     const ox = -(((this.cam.x * 0.22 * dpr) % size) + size) % size;
     const oy = -(((this.cam.y * 0.22 * dpr) % size) + size) % size;
     for (let y = oy; y < H; y += size) {
-      for (let x = ox; x < W; x += size) ctx.drawImage(this.stars, x, y, size, size);
+      for (let x = ox; x < W; x += size) ctx.drawImage(this.outside, x, y, size, size);
     }
+  }
+
+  /** Open ground, which stays put under the building, with the storm going over it. */
+  private drawDust(ctx: Ctx, W: number, H: number, scale: number, left: number, top: number, time: number) {
+    ctx.fillStyle = '#1d130c';
+    ctx.fillRect(0, 0, W, H);
+    const size = this.outside.width * Math.max(scale, 0.35);
+    const from = (offset: number) => -(((offset % size) + size) % size);
+    for (let y = from(top * scale); y < H; y += size) {
+      for (let x = from(left * scale); x < W; x += size) ctx.drawImage(this.outside, x, y, size, size);
+    }
+    ctx.fillStyle = 'rgba(222,160,104,0.1)';
+    const streak = 340 * Math.max(scale, 0.35);
+    for (let i = 0; i < 26; i++) {
+      const speed = 190 + ((i * 53) % 130);
+      const span = W + streak * 2;
+      const x = ((((i * 397 + time * speed * scale - left * scale) % span) + span) % span) - streak;
+      const y = ((((i * 211 + Math.sin(time * 0.7 + i) * 9 - top * scale) % H) + H) % H);
+      ctx.beginPath(); ctx.ellipse(x, y, streak * (0.4 + (i % 4) * 0.16), (1.6 + (i % 3)) * Math.max(scale, 0.5), 0.05, 0, 7); ctx.fill();
+    }
+  }
+
+  /** The cameras, their lights, and the screens they come out on. */
+  private drawCameras(ctx: Ctx, facts: SceneFacts, time: number) {
+    const { map, hud } = this.world;
+    const live = facts.deadlock.camsLive;
+    const dead = facts.deadlock.sabotage?.kind === 'lights';
+    for (const c of map.cameras) drawCamera(ctx, c, live, time);
+    drawMonitorScreens(ctx, map.monitor, live, dead, hud.use?.kind === 'cams', time);
   }
 
   /** Glows on the floor and wall that say "this one is yours". */
@@ -190,7 +279,9 @@ export class StationScene {
 
   private drawStanding(
     ctx: Ctx, facts: SceneFacts, time: number, dt: number, detail: number,
-    view: { left: number; top: number; right: number; bottom: number }
+    view: { left: number; top: number; right: number; bottom: number },
+    /** What a camera can see. Left out for the player's own eyes. */
+    lens?: (x: number, y: number) => boolean
   ) {
     const { world } = this;
     const { deadlock: dl, watch } = facts;
@@ -227,20 +318,20 @@ export class StationScene {
 
     for (const b of dl.bodies) {
       if (!visible(b.x, b.y)) continue;
-      const shown = !facts.alive || world.inSight(b.x, b.y);
+      const shown = lens ? lens(b.x, b.y) : !facts.alive || world.inSight(b.x, b.y);
       if (shown) list.push({ y: b.y - 6, draw: () => at(ctx, b.x, b.y, 1, () => drawBody(ctx, dl.colors[b.playerId] ?? 0, time), size) });
     }
 
     for (const a of world.actors.values()) {
-      if (a.shown <= 0.01 || !visible(a.x, a.y)) continue;
+      if (!visible(a.x, a.y) || (lens ? a.ghost || !lens(a.x, a.y) : a.shown <= 0.01)) continue;
       const face = watch?.station.disguises[a.id] ?? faceOf(a.id);
       const look = { suit: dl.colors[face] ?? 0, face: a.face, gait: a.gait, action: a.action, time };
       // Down a vent, but the watcher can see through the floor.
-      const alpha = watch?.station.vent[a.id] ? a.shown * 0.45 : a.shown;
+      const alpha = lens ? 1 : watch?.station.vent[a.id] ? a.shown * 0.45 : a.shown;
       list.push({ y: a.y, draw: () => at(ctx, a.x, a.y, alpha, () => drawPerson(ctx, look, a.ghost), size) });
     }
 
-    if (!world.vent && world.seq >= 0) {
+    if (!lens && !world.vent && world.seq >= 0) {
       const { me } = world;
       const look = { suit: dl.colors[dl.disguise ?? facts.myId] ?? 0, face: me.face, gait: me.gait, action: me.action, time };
       list.push({ y: me.y + 0.1, draw: () => at(ctx, me.x, me.y, 1, () => drawPerson(ctx, look, !facts.alive)) });
@@ -253,7 +344,7 @@ export class StationScene {
       [world.hud.killId ? world.actors.get(world.hud.killId) : null, 'rgba(248,80,80,0.95)'],
       [aim === 'player' && world.hud.aimId ? world.actors.get(world.hud.aimId) : body, 'rgba(94,234,212,0.95)'],
     ] as const) {
-      if (!target || !facts.alive) continue;
+      if (!target || !facts.alive || lens) continue;
       list.push({
         y: target.y - 0.5,
         draw: () => {
@@ -268,11 +359,11 @@ export class StationScene {
     for (const item of list) item.draw();
   }
 
-  private drawEffects(ctx: Ctx) {
+  private drawEffects(ctx: Ctx, seen: (x: number, y: number) => boolean) {
     const now = Date.now();
     for (const e of this.world.effects) {
       const k = (now - e.at) / 900;
-      if (k > 1 || !(this.world.inSight(e.x, e.y))) continue;
+      if (k > 1 || !seen(e.x, e.y)) continue;
       if (e.kind === 'shield') {
         ctx.strokeStyle = `rgba(110,231,255,${(1 - k) * 0.95})`;
         ctx.fillStyle = `rgba(110,231,255,${(1 - k) * 0.18})`;
@@ -319,21 +410,29 @@ export class StationScene {
   }
 
   private drawDark(ctx: Ctx, facts: SceneFacts, scale: number, left: number, top: number, W: number, H: number) {
+    const { me, sight } = this.world;
+    const blackout = facts.deadlock.sabotage?.kind === 'lights' && facts.role.side !== 'impostor';
+    this.drawShade(ctx, me, sight, blackout ? 'rgba(2,4,7,0.965)' : 'rgba(3,6,10,0.83)', scale, left, top, W, H);
+  }
+
+  /** A sheet of dark over the lot, with a hole cut in it for what can be seen from one spot. */
+  private drawShade(
+    ctx: Ctx, me: { x: number; y: number }, sight: number, dark: string,
+    scale: number, left: number, top: number, W: number, H: number
+  ) {
     const { world, fog } = this;
     // Half size: softer edges for a quarter of the work.
     const w = Math.ceil(W / 2);
     const h = Math.ceil(H / 2);
     if (fog.width !== w || fog.height !== h) { fog.width = w; fog.height = h; }
     const f = fog.getContext('2d')!;
-    const blackout = facts.deadlock.sabotage?.kind === 'lights' && facts.role.side !== 'impostor';
 
     f.setTransform(1, 0, 0, 1, 0, 0);
     f.globalCompositeOperation = 'source-over';
     f.clearRect(0, 0, w, h);
-    f.fillStyle = blackout ? 'rgba(2,4,7,0.965)' : 'rgba(3,6,10,0.83)';
+    f.fillStyle = dark;
     f.fillRect(0, 0, w, h);
 
-    const { me, sight } = world;
     const outline = sightOutline(world.geo, me.x, me.y, sight, world.shutNow());
     const k = scale / 2;
     f.setTransform(k, 0, 0, k, -left * k, -top * k);
@@ -424,9 +523,12 @@ export class StationScene {
       if (a.action === 3 && facts.alive) continue;
       const mate = facts.deadlock.teammates.includes(a.id);
       label(a.id, a.x, a.y - 86, a.shown * (a.ghost ? 0.7 : 1), mate ? '#ff8080' : '#eef6f4');
+      if (a.shown > 0.3 && facts.speaking?.includes(a.id)) drawTalking(ctx, a.x, a.y - 106, a.shown);
     }
     if (!world.vent && world.seq >= 0) {
-      label(facts.deadlock.disguise ?? facts.myId, world.me.x, world.me.y - (world.lying ? 40 : 86), 1, SIDE_COLOURS[facts.role.side]);
+      const top = world.me.y - (world.lying ? 40 : 86);
+      label(facts.deadlock.disguise ?? facts.myId, world.me.x, top, 1, SIDE_COLOURS[facts.role.side]);
+      if (facts.speaking?.includes(facts.myId)) drawTalking(ctx, world.me.x, top - 20, 1);
     }
   }
 
@@ -535,6 +637,13 @@ export class StationScene {
       } else {
         line(name, a.x, top, far ? 11 : 13.5, colour, a.ghost ? 0.7 : 1);
       }
+      if (facts.speaking?.includes(a.id)) {
+        ctx.save();
+        ctx.translate(a.x, top - tall - 2 * u);
+        ctx.scale(u, u);
+        drawTalking(ctx, 0, 0, 1);
+        ctx.restore();
+      }
     }
   }
 
@@ -600,6 +709,21 @@ function tagColour(facts: SceneFacts): string {
   return suitFor(facts.deadlock.colors[facts.deadlock.tagged ?? ''] ?? 0).light;
 }
 
+/** Three bars over the head of whoever is talking. */
+function drawTalking(ctx: Ctx, x: number, y: number, alpha: number) {
+  const now = Date.now();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(3,8,12,0.8)';
+  ctx.beginPath(); ctx.roundRect(x - 15, y - 20, 30, 20, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 5, y - 1); ctx.lineTo(x + 5, y - 1); ctx.lineTo(x, y + 5); ctx.fill();
+  ctx.fillStyle = '#4ade80';
+  for (let i = 0; i < 3; i++) {
+    const h = 4 + 7 * Math.abs(Math.sin(now / 130 + i * 1.3));
+    ctx.beginPath(); ctx.roundRect(x - 9 + i * 7, y - 10 - h / 2, 4, h, 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawPerson(ctx: Ctx, look: Look, ghost: boolean) {
   if (ghost) drawGhost(ctx, look);
   else if (look.action === 3) drawBody(ctx, look.suit, look.time);
@@ -651,6 +775,45 @@ function drawDoor(ctx: Ctx, d: StationDoor, k: number, time: number) {
     ctx.fillStyle = light;
     ctx.fillRect(d.x + d.w / 2 - 4, d.y + d.h / 2 - H - 4, 8, 8);
   }
+}
+
+/** A square of whatever the place stands in, made to repeat. */
+function paintOutside(map: StationMap): HTMLCanvasElement {
+  return map.look.outside === 'dust' ? paintSand() : paintStars();
+}
+
+function paintSand(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 640;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2a1b11';
+  ctx.fillRect(0, 0, 640, 640);
+  let seed = 23;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  // Anything that crosses an edge is drawn again on the far side of it.
+  const wrap = (x: number, y: number, draw: () => void) => {
+    for (const dx of [-640, 0, 640]) for (const dy of [-640, 0, 640]) {
+      ctx.save(); ctx.translate(x + dx, y + dy); draw(); ctx.restore();
+    }
+  };
+  for (let i = 0; i < 34; i++) {
+    const [w, h, light] = [60 + rnd() * 150, 5 + rnd() * 10, rnd() < 0.5];
+    wrap(rnd() * 640, rnd() * 640, () => {
+      ctx.fillStyle = light ? 'rgba(214,150,96,0.07)' : 'rgba(0,0,0,0.12)';
+      ctx.beginPath(); ctx.ellipse(0, 0, w, h, 0.06, 0, 7); ctx.fill();
+    });
+  }
+  for (let i = 0; i < 46; i++) {
+    const r = 2 + rnd() * 7;
+    wrap(rnd() * 640, rnd() * 640, () => {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.ellipse(1.5, 2, r, r * 0.6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#4a3222';
+      ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.6, 0, 0, 7); ctx.fill();
+    });
+  }
+  return c;
 }
 
 function paintStars(): HTMLCanvasElement {

@@ -291,6 +291,8 @@ export interface GameState {
  */
 export interface DeadlockView {
   mapId: string;
+  /** Somebody is at the cameras. */
+  camsLive: boolean;
   /** Suit colour per player, as an index into the palette. */
   colors: Record<PlayerId, number>;
   /** Bodies not yet reported. */
@@ -357,6 +359,10 @@ export interface GameSettings {
   deadlockSabotageCooldown?: number;
   /** Which special roles may be dealt. Anything missing is a "maybe". */
   deadlockRoles?: RoleChances;
+  /** A map's id, or `surprise` for a different one each game. */
+  deadlockMap?: string;
+  /** Whether people can talk out on the station, to whoever is near enough. On unless turned off. */
+  deadlockVoice?: boolean;
 
   /** Give players with no night action a small task to do. Classic Mafia only. */
   nightTasksEnabled?: boolean;
@@ -640,6 +646,8 @@ export interface DeadlockStateMessage extends BaseMessage {
     bodies: Array<{ playerId: PlayerId; x: number; y: number }>;
     tasksCompleted: number;
     tasksTotal: number;
+    /** Somebody is watching the cameras. Not who. */
+    camsLive: boolean;
     sabotage: { kind: SabotageKind; roomId: string | null; endsIn: number } | null;
   };
 }

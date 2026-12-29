@@ -170,6 +170,7 @@ class NetworkManager {
           neutralWinners: [...this.neutralWinners],
           // Public game state, so the successor's store matches the room.
           players: store.players,
+          spectatorId: store.spectator?.id ?? null,
           allRoles: store.allRoles,
           phase: store.phase,
           settings: store.settings,
@@ -2210,6 +2211,9 @@ class NetworkManager {
   }
 
   sendDeadlockFix() { this.sendDeadlockAction('DL_FIX', {}); }
+
+  /** Public: sit down at the cameras, or get up again. */
+  sendDeadlockCams(on: boolean) { this.sendDeadlockAction('DL_CAMS', { on }); }
 
   /** Public: this role's own ability, on somebody if it needs somebody. */
   sendDeadlockAbility(targetId: string | null = null) { this.sendDeadlockAction('DL_ABILITY', { targetId }); }

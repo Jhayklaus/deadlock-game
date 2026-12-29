@@ -3,7 +3,7 @@ import { stationWorld } from '../../../lib/station/world';
 
 /** What a key can ask for. Movement is separate, because it is held. */
 export type StationAction =
-  | 'use' | 'report' | 'kill' | 'vent' | 'ability' | 'map' | 'chat' | 'close'
+  | 'use' | 'report' | 'kill' | 'vent' | 'ability' | 'map' | 'chat' | 'close' | 'mic'
   | 'lights' | 'doors' | 'reactor' | 'vent-prev' | 'vent-next';
 
 const KEYS: Record<string, StationAction> = {
@@ -14,6 +14,7 @@ const KEYS: Record<string, StationAction> = {
   KeyF: 'ability',
   KeyM: 'map', Tab: 'map',
   KeyT: 'chat',
+  KeyN: 'mic',
   Escape: 'close',
   Digit1: 'lights', Digit2: 'doors', Digit3: 'reactor',
 };
@@ -85,7 +86,7 @@ export function useStationControls(onAction: (action: StationAction) => void, pa
       const action = KEYS[e.code];
       if (!action) return;
       // Inside a panel, Space and Enter belong to whatever is focused there.
-      if (blocked.current && action !== 'close' && action !== 'map') return;
+      if (blocked.current && action !== 'close' && action !== 'map' && action !== 'mic') return;
       e.preventDefault();
       if (!e.repeat) act.current(action);
     };

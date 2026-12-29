@@ -18,13 +18,16 @@ automatically the first time you play it.
 ### Playing Deadlock
 
 Deadlock is played live: you steer your own character around the station and only
-see what is in your line of sight.
+see what is in your line of sight. There are two maps, **Meridian Station** and
+**Harmattan Outpost**, and the host picks one in the lobby or leaves it to chance.
 
 | | Keyboard | Touch |
 |---|---|---|
 | Move | `W A S D` / arrows | Drag on the left half |
 | Use a console, repair, or the emergency button | `E` / `Space` | Use |
 | Report a body | `R` | Report |
+| Watch the security cameras | `E` at the screens | Watch |
+| Microphone, if voice is set up | `N` | Mic |
 | Station map | `M` / `Tab` | Map |
 | Your role's own ability | `F` | Named after it |
 | Kill (Impostors), shoot (Sheriff) | `Q` | Kill, Shoot |
@@ -232,14 +235,18 @@ phase rules are **enforced** rather than agreed:
 | Day / voting / verdict | Every living player, in the Town channel |
 | Night | Mafia only, in their own channel — nobody else has a mic |
 | Trial defense | The accused alone. Everyone else listens |
+| Deadlock, out on the station | Everyone, but you only hear the people near you. Walls muffle them |
 | Any phase, if dead | The Dead channel, never audible to the living |
+| Watching host | Hears what the town hears. Can talk before and after the game |
 
 Each channel is a separate LiveKit room, and tokens are minted from the host's
 authoritative game state — so a client cannot talk its way into the Mafia's
 night channel. Players always join muted.
 
 Get free credentials at [livekit.io](https://livekit.io), or self-host with
-their Docker image to avoid the free tier's limits. If you would rather not run
+their Docker image. The free plan stops at 5,000 connected minutes a month, which
+is about 30 games of eight people for twenty minutes; see
+[their pricing](https://livekit.com/pricing). If you would rather not run
 voice at all, the host can paste a Meet/Zoom/Discord link in the lobby instead
 and everyone gets a Join button.
 

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import {
-  Hand, Megaphone, Crosshair, Radar, Map as MapIcon, MessageSquare, Lightbulb, DoorClosed,
+  Cctv, Hand, Megaphone, Crosshair, Radar, Map as MapIcon, MessageSquare, Lightbulb, DoorClosed,
   Radiation, ChevronDown, ChevronLeft, ChevronRight, Fan, Siren, WifiOff, Wrench, ShieldPlus,
   LocateFixed, Bed, Drumstick, VenetianMask, Brush, Info,
 } from 'lucide-react';
@@ -9,7 +9,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { stationWorld } from '../../../lib/station/world';
 import type { Hud as HudFacts } from '../../../lib/station/world';
-import { getStationRoom } from '../../../data/stationMaps';
+import { getStationRoom, repairPlace, sayRoom } from '../../../data/stationMaps';
 import type { StationAbility, StationRole } from '../../../data/stationRoles';
 import type { DeadlockView } from '../../../lib/types';
 import SoundToggle from '../../SoundToggle';
@@ -20,6 +20,7 @@ import { Prop } from '../../art';
 import { RoleChip } from '../../game/RoleCards';
 import { Key } from '../../ui/Key';
 import { TaskLines } from './Meeting';
+import StationMic, { MicHeld, useNearbyVoice } from './StationMic';
 import { useNow } from './useNow';
 import type { StationAction } from './useStationControls';
 
@@ -60,6 +61,8 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
   const nameOf = (id: string | null) => (id && players[id]?.name) || 'someone';
   const note = deadlock.note && now - deadlock.note.at < NOTE_MS ? deadlock.note.text : null;
   const { sabotage } = deadlock;
+
+  useNearbyVoice(alive, hud);
 
   const vent = hud.vented ? stationWorld.map.vents.find(v => v.id === hud.ventId) : null;
   const exits = (vent?.links ?? []).map(id => stationWorld.map.vents.find(v => v.id === id)!);
@@ -108,9 +111,9 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
           >
             {sabotage.kind === 'lights' ? <Lightbulb size={22} strokeWidth={2.5} /> : sabotage.kind === 'doors' ? <DoorClosed size={22} strokeWidth={2.5} /> : <Radiation size={22} strokeWidth={2.5} />}
             <span>
-              {sabotage.kind === 'lights' ? 'Lights out. Reset the breakers in Engineering'
-                : sabotage.kind === 'doors' ? `${getStationRoom(sabotage.roomId)?.name ?? 'A room'} is sealed`
-                : 'Reactor meltdown. Get to the Reactor'}
+              {sabotage.kind === 'lights' ? `Lights out. Reset the breakers in ${repairPlace(stationWorld.map, 'lights')}`
+                : sabotage.kind === 'doors' ? `The doors to ${sayRoom(getStationRoom(sabotage.roomId))} are shut`
+                : `Reactor meltdown. Get to ${repairPlace(stationWorld.map, 'reactor')}`}
             </span>
             <span className="font-display text-lg leading-none">{secs(sabotage.endsAt)}s</span>
           </div>
@@ -135,6 +138,7 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
             <span className="font-display">{running}s</span>
           </div>
         )}
+        <MicHeld className={clsx(PILL, 'bg-warning')} />
         {note && (
           <div role="status" className={clsx(PILL, 'max-w-md animate-pop bg-info')}>
             <Info size={20} strokeWidth={2.5} className="shrink-0" /> {note}
@@ -150,23 +154,26 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
           <HowToPlayButton modeId="deadlock" autoOpenInLobby={false} />
           <ExitButton />
         </div>
-        <button
-          type="button"
-          onClick={() => onAction('map')}
-          className="flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-ink key key-surface"
-        >
-          <MapIcon size={20} strokeWidth={2.5} /> {impostor && touch ? 'Sabotage map' : 'Map'} {!touch && <Key>M</Key>}
-        </button>
-        {!alive && (
+        <div className="flex flex-col items-end gap-2 sideways:flex-row-reverse sideways:items-start">
           <button
             type="button"
-            onClick={() => onAction('chat')}
-            className="relative flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-print key key-paper"
+            onClick={() => onAction('map')}
+            className="flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-ink key key-surface"
           >
-            <MessageSquare size={20} strokeWidth={2.5} /> Ghost chat {!touch && <Key>T</Key>}
-            {unread && <span className="absolute -right-1 -top-1 h-4 w-4 animate-pop rounded-full bg-danger" aria-label="New messages" />}
+            <MapIcon size={20} strokeWidth={2.5} /> {impostor && touch ? 'Sabotage map' : 'Map'} {!touch && <Key>M</Key>}
           </button>
-        )}
+          <StationMic alive={alive} touch={touch} />
+          {!alive && (
+            <button
+              type="button"
+              onClick={() => onAction('chat')}
+              className="relative flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-print key key-paper"
+            >
+              <MessageSquare size={20} strokeWidth={2.5} /> Ghost chat {!touch && <Key>T</Key>}
+              {unread && <span className="absolute -right-1 -top-1 h-4 w-4 animate-pop rounded-full bg-danger" aria-label="New messages" />}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Bottom left: who you are, and an impostor's tools for breaking things. */}
@@ -243,8 +250,8 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
       )}>
         {(alive || role.side === 'crew') && (
           <Action
-            icon={hud.use?.kind === 'button' ? <Siren size={28} strokeWidth={2.5} /> : <Hand size={28} strokeWidth={2.5} />}
-            label={hud.use ? (hud.use.kind === 'repair' ? 'Repair' : hud.use.kind === 'fake' ? 'Pretend' : 'Use') : 'Use'}
+            icon={hud.use?.kind === 'button' ? <Siren size={28} strokeWidth={2.5} /> : hud.use?.kind === 'cams' ? <Cctv size={28} strokeWidth={2.5} /> : <Hand size={28} strokeWidth={2.5} />}
+            label={hud.use ? (hud.use.kind === 'repair' ? 'Repair' : hud.use.kind === 'fake' ? 'Pretend' : hud.use.kind === 'cams' ? 'Watch' : 'Use') : 'Use'}
             hotkey="E" touch={touch} ready={!!hud.use} onClick={() => onAction('use')}
           />
         )}

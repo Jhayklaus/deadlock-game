@@ -324,7 +324,7 @@ const deadlock: ModeGuide = {
       icon: 'users',
       title: 'A station and a problem',
       body:
-        'Everyone is aboard Meridian Station, and it is falling apart. Most of you are Crew, with repairs to finish. One or more of you are Impostors, who are here to kill the rest. There may also be a loner with plans of their own. Nobody else knows who is who.',
+        'Everyone is stuck on the same station, and it is falling apart. It might be Meridian, up in orbit, or Harmattan, out in a dust storm: the host picks. Most of you are Crew, with repairs to finish. One or more of you are Impostors, who are here to kill the rest. There may also be a loner with plans of their own. Nobody else knows who is who.',
     },
     {
       icon: 'repeat',
@@ -406,17 +406,29 @@ const deadlock: ModeGuide = {
       example: {
         label: 'What each one does',
         lines: [
-          'Lights   \u2014  the crew can barely see. Fix it in Engineering',
+          'Lights   \u2014  the crew can barely see. Fix it at the breakers',
           'Doors    \u2014  a room is sealed for 12 seconds',
           'Reactor  \u2014  the crew lose in 45 seconds. Fix it in the Reactor',
         ],
       },
     },
     {
+      icon: 'eye',
+      title: 'Security cameras',
+      body:
+        'Sit down at the screens in Security and you can see four other places at once. Two catches: every camera shows a red light while somebody is watching, and you cannot see who is walking up behind you. No light means nobody is looking. Cut the lights and the screens go dead too.',
+    },
+    {
+      icon: 'users',
+      title: 'Talking on the way round',
+      body:
+        'If your host has voice switched on, press N to turn your microphone on. Only people close to you can hear it, and walls muffle it, so be careful what you say outside a door. In a meeting everybody hears everybody.',
+    },
+    {
       icon: 'vote',
       title: 'Meetings',
       body:
-        'Find a body and press R to report it. You can also press the red button in the Atrium, once each per game. Everyone stops, talks it over and votes on who to throw out of the airlock. Nothing is written down for you: what you saw out there is the evidence.',
+        'Find a body and press R to report it. You can also press the red button on the table where everyone starts, once each per game. Everyone stops, talks it over and votes on who to throw out of the airlock. Nothing is written down for you: what you saw out there is the evidence.',
     },
     {
       icon: 'users',

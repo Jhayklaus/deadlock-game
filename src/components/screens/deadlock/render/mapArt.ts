@@ -12,12 +12,11 @@
 import type { StationHall, StationMap, StationRoom } from '../../../../data/stationMaps';
 import { WALL_HEIGHT } from '../../../../data/stationMaps';
 import type { StationGeometry } from '../../../../lib/station/geometry';
-import { drawConsole } from './propArt';
+import { drawConsole, drawMonitorFrame } from './propArt';
 
 type Ctx = CanvasRenderingContext2D;
 
 const TILE = 400;
-const HALL_LIGHT = '120 200 200';
 
 interface Shape {
   path: Path2D;
@@ -31,7 +30,7 @@ function shapesOf(map: StationMap): Shape[] {
   const halls = map.halls.map((h): Shape => {
     const path = new Path2D();
     path.rect(h.x, h.y, h.w, h.h);
-    return { path, light: HALL_LIGHT, x0: h.x, y0: h.y, x1: h.x + h.w, y1: h.y + h.h, room: null, hall: h };
+    return { path, light: map.look.hallLight, x0: h.x, y0: h.y, x1: h.x + h.w, y1: h.y + h.h, room: null, hall: h };
   });
   const rooms = map.rooms.map((r): Shape => {
     const path = new Path2D();
@@ -71,7 +70,7 @@ function noise(x: number, y: number): number {
   return s - Math.floor(s);
 }
 
-function paintFloor(ctx: Ctx, s: Shape) {
+function paintFloor(ctx: Ctx, s: Shape, hall: string) {
   const { x0, y0, x1, y1 } = s;
   const style = s.room?.floor ?? 'hall';
   ctx.save();
@@ -79,7 +78,7 @@ function paintFloor(ctx: Ctx, s: Shape) {
 
   const base = {
     deck: '#26313d', grate: '#2b2f33', tile: '#36454f', carpet: '#47382f',
-    hazard: '#2b3331', plate: '#2f353f', hall: '#29343b',
+    hazard: '#2b3331', plate: '#2f353f', moss: '#2b3a2c', hall,
   }[style];
   ctx.fillStyle = base;
   ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -141,6 +140,19 @@ function paintFloor(ctx: Ctx, s: Shape) {
           if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
         }
         ctx.fill();
+      });
+      break;
+    case 'moss':
+      // Duckboards over damp soil
+      grid(26, (x, y, i, j) => {
+        ctx.fillStyle = `rgba(134,239,172,${0.02 + noise(i, j) * 0.05})`;
+        ctx.beginPath(); ctx.ellipse(x + noise(j, i) * 26, y + 13, 9 + noise(i, 2) * 9, 5, noise(i, j) * 3, 0, 7); ctx.fill();
+      });
+      grid(118, (x, y) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.fillRect(x, y0, 4, y1 - y0);
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        ctx.fillRect(x + 4, y, 110, 112);
       });
       break;
     case 'plate':
@@ -211,12 +223,53 @@ function hazardStripe(ctx: Ctx, x: number, y: number, w: number, h: number) {
   ctx.restore();
 }
 
+/** A row of windows along a room's back wall, and whatever is outside it. */
+function paintWindows(ctx: Ctx, map: StationMap, room: StationRoom) {
+  const y = room.poly[0][1];
+  const [xa, xb] = [room.poly[0][0] + 12, room.poly[1][0] - 12];
+  const n = 4;
+  const w = (xb - xa) / n;
+  const dust = map.look.outside === 'dust';
+  for (let i = 0; i < n; i++) {
+    const x = xa + i * w + 4;
+    ctx.fillStyle = map.look.rim[1];
+    ctx.beginPath(); ctx.roundRect(x - 3, y - 51, w - 2, 41, 6); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x, y - 48, w - 8, 35, 4); ctx.clip();
+    if (dust) {
+      const sky = ctx.createLinearGradient(0, y - 48, 0, y - 13);
+      sky.addColorStop(0, '#7a3f1d'); sky.addColorStop(0.7, '#d98a4a'); sky.addColorStop(1, '#8a4f2a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(x, y - 48, w, 35);
+      ctx.fillStyle = 'rgba(255,236,196,0.9)';
+      ctx.beginPath(); ctx.arc(xa + (xb - xa) * 0.72, y - 33, 9, 0, 7); ctx.fill();
+      ctx.fillStyle = '#5b2f17';
+      ctx.beginPath(); ctx.moveTo(x, y - 13);
+      for (let k = 0; k <= 8; k++) ctx.lineTo(x + (k / 8) * w, y - 21 - noise(k + i * 8, 2) * 7);
+      ctx.lineTo(x + w, y - 13); ctx.fill();
+    } else {
+      ctx.fillStyle = '#060b1a';
+      ctx.fillRect(x, y - 48, w, 35);
+      const g = ctx.createRadialGradient(xb - 60, y + 6, 10, xb - 60, y + 6, 96);
+      g.addColorStop(0, '#6fa8ff'); g.addColorStop(0.72, '#23509c'); g.addColorStop(0.76, 'rgba(90,150,255,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y - 48, w, 35);
+      ctx.fillStyle = '#fff';
+      for (let k = 0; k < 12; k++) {
+        ctx.globalAlpha = 0.3 + noise(k, i) * 0.7;
+        ctx.fillRect(x + noise(k, i + 9) * w, y - 48 + noise(i + 4, k) * 32, 1.6, 1.6);
+      }
+    }
+    ctx.restore();
+  }
+}
+
 /** Things fixed to one room that are not furniture. */
 function paintFixtures(ctx: Ctx, map: StationMap) {
   for (const d of map.doors) {
     const wide = d.w > d.h;
     hazardStripe(ctx, d.x, d.y, d.w, d.h);
-    ctx.fillStyle = '#51636f';
+    ctx.fillStyle = map.look.rim[1];
     if (wide) {
       ctx.fillRect(d.x - 2, d.y - WALL_HEIGHT + 14, 9, WALL_HEIGHT + d.h - 14);
       ctx.fillRect(d.x + d.w - 7, d.y - WALL_HEIGHT + 14, 9, WALL_HEIGHT + d.h - 14);
@@ -244,45 +297,15 @@ function paintFixtures(ctx: Ctx, map: StationMap) {
     for (const [bx, by] of [[-30.5, -20], [28.5, -20], [-30.5, 17.5], [28.5, 17.5]]) ctx.fillRect(v.x + bx, v.y + by, 2.4, 2.4);
   }
 
-  // The Bridge looks out of the front of the station.
-  const bridge = map.rooms.find(r => r.id === 'bridge');
-  if (bridge) {
-    const y = bridge.poly[0][1];
-    const [xa, xb] = [bridge.poly[0][0] + 12, bridge.poly[1][0] - 12];
-    const n = 4;
-    const w = (xb - xa) / n;
-    for (let i = 0; i < n; i++) {
-      const x = xa + i * w + 4;
-      ctx.fillStyle = '#5a6c7a';
-      ctx.beginPath(); ctx.roundRect(x - 3, y - 51, w - 2, 41, 6); ctx.fill();
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(x, y - 48, w - 8, 35, 4); ctx.clip();
-      ctx.fillStyle = '#060b1a';
-      ctx.fillRect(x, y - 48, w, 35);
-      const g = ctx.createRadialGradient(xb - 60, y + 6, 10, xb - 60, y + 6, 96);
-      g.addColorStop(0, '#6fa8ff'); g.addColorStop(0.72, '#23509c'); g.addColorStop(0.76, 'rgba(90,150,255,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x, y - 48, w, 35);
-      ctx.fillStyle = '#fff';
-      for (let k = 0; k < 12; k++) {
-        ctx.globalAlpha = 0.3 + noise(k, i) * 0.7;
-        ctx.fillRect(x + noise(k, i + 9) * w, y - 48 + noise(i + 4, k) * 32, 1.6, 1.6);
-      }
-      ctx.restore();
-    }
-  }
+  const front = map.rooms.find(r => r.id === map.windows);
+  if (front) paintWindows(ctx, map, front);
 
-  // The outer hatch, painted on the airlock's floor.
-  const lock = map.rooms.find(r => r.id === 'airlock');
-  if (lock) {
-    const bottom = Math.max(...lock.poly.map(p => p[1]));
-    const cx = lock.centre[0];
-    hazardStripe(ctx, cx - 92, bottom - 16, 184, 16);
-  }
+  hazardStripe(ctx, map.hatch.x, map.hatch.y, map.hatch.w, 16);
 
   for (const c of [...map.consoles, ...Object.values(map.repairs)]) {
     if (c.mount === 'wall' || c.mount === 'pad') drawConsole(ctx, c);
   }
+  drawMonitorFrame(ctx, map.monitor);
 }
 
 export class StationTiles {
@@ -385,25 +408,18 @@ export class StationTiles {
     };
 
     // Hull plating, then the top edge of the walls.
-    outline(196, '#0a0f14');
-    outline(186, '#121a21');
-    outline(150, '#18222b');
-    outline(146, '#141d25');
-    outline(40, '#0c1217');
-    outline(34, '#50626f');
-    outline(29, '#3a4a56');
-    outline(20, '#31404b');
+    const { hull, rim, wall, hall } = this.map.look;
+    [196, 186, 150, 146].forEach((w, i) => outline(w, hull[i]));
+    [40, 34, 29, 20].forEach((w, i) => outline(w, rim[i]));
 
     // Wall faces: the floor's outline swept up, lighter towards the top.
     for (let up = H; up >= 0; up -= 2) {
       const t = up / H;
       const strip = up <= H - 5 && up > H - 10;
       const skirting = up < 7;
-      const l = Math.round(38 + t * 34);
+      const face = `rgb(${wall.map(c => Math.round(skirting ? c * 0.69 : c + t * 34)).join(' ')})`;
       lifted(up, s => {
-        ctx.fillStyle = strip ? `rgb(${s.light} / 1)`
-          : skirting ? '#1a242c'
-          : `rgb(${l} ${l + 14} ${l + 25})`;
+        ctx.fillStyle = strip ? `rgb(${s.light} / 1)` : face;
         ctx.fill(s.path);
       });
     }
@@ -424,7 +440,7 @@ export class StationTiles {
     }
     ctx.restore();
 
-    for (const s of near) paintFloor(ctx, s);
+    for (const s of near) paintFloor(ctx, s, hall);
 
     // Shade along the walls, over the floors only.
     ctx.save();

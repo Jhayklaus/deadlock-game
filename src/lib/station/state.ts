@@ -72,7 +72,7 @@ export interface StationBodyState {
 }
 
 export type StationEventKind =
-  | 'round' | 'kill' | 'saved' | 'vent' | 'ability' | 'task' | 'sabotage' | 'fix' | 'meeting' | 'vote';
+  | 'round' | 'kill' | 'saved' | 'vent' | 'ability' | 'task' | 'sabotage' | 'fix' | 'cams' | 'meeting' | 'vote';
 
 /** One line of the station's logbook. */
 export interface StationEvent {
@@ -107,6 +107,8 @@ export interface StationState {
   used: Record<string, number>;
   ventReadyAt: Record<string, number>;
   ventUntil: Record<string, number>;
+  /** Who is sitting at the cameras. */
+  atCams: string[];
   /** Medic to the person they are protecting. */
   shields: Record<string, string>;
   /** Tracker to the person they tagged, and the name that person was using. */
@@ -171,6 +173,7 @@ export function createStationState(
     used: {},
     ventReadyAt: {},
     ventUntil: {},
+    atCams: [],
     shields: {},
     tags: {},
     disguises: {},

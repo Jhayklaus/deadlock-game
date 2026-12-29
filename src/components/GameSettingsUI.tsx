@@ -1,15 +1,18 @@
 import type { ReactNode } from 'react';
 import { clsx } from 'clsx';
-import { Minus, Plus } from 'lucide-react';
+import { Dices, Minus, Plus } from 'lucide-react';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
 import type { GameSettings } from '../lib/types';
 import type { RoleChance } from '../data/stationRoles';
 import { chanceOf, OPTIONAL_ROLES, rolesInPlay, SIDE_NAMES } from '../data/stationRoles';
+import { getStationMap, STATION_MAPS, SURPRISE_MAP } from '../data/stationMaps';
 import { roleLook } from '../data/roleLook';
 import { VoiceRoomSetting } from './VoiceRoom';
 import { RoleChip } from './game/RoleCards';
+import { useVoiceAvailable } from '../hooks/useVoice';
 import { segItem, segTray } from './ui/segments';
+import StationPlan from './screens/deadlock/StationPlan';
 
 /** Roles grouped by the side they win with. */
 const ROLE_GROUPS = [
@@ -55,6 +58,38 @@ function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on
   );
 }
 
+/** Every map with its shape, and one card for leaving it to chance. */
+function MapPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const card = (on: boolean) => clsx(
+    'flex w-full flex-col rounded-3xl p-3 text-left transition-transform duration-100',
+    on ? 'bg-paper text-print solid-shadow-sm' : 'bg-surface text-ink hover:-translate-y-0.5'
+  );
+  return (
+    <div role="radiogroup" aria-label="Map" className="grid gap-3 sm:grid-cols-2">
+      {Object.values(STATION_MAPS).map(map => {
+        const on = value === map.id;
+        return (
+          <button key={map.id} type="button" role="radio" aria-checked={on} onClick={() => onChange(map.id)} className={card(on)}>
+            <StationPlan map={map} className="h-32 w-full rounded-2xl bg-[#0b0f16] p-2" />
+            <span className="mt-3 block font-display">{map.name}</span>
+            <span className={clsx('mt-1 block text-sm leading-snug', on ? 'text-print/75' : 'text-ink-muted')}>{map.blurb}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button" role="radio" aria-checked={value === SURPRISE_MAP} onClick={() => onChange(SURPRISE_MAP)}
+        className={clsx(card(value === SURPRISE_MAP), 'sm:col-span-2 !flex-row items-center gap-3.5')}
+      >
+        <Dices size={30} strokeWidth={2.5} className="shrink-0" />
+        <span>
+          <span className="block font-display">Surprise us</span>
+          <span className={clsx('block text-sm leading-snug', value === SURPRISE_MAP ? 'text-print/75' : 'text-ink-muted')}>A coin toss before every game.</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export default function GameSettingsUI() {
   const { settings, isHost, gameMode, playerCount } = useGameStore(state => ({
     settings: state.settings,
@@ -62,6 +97,8 @@ export default function GameSettingsUI() {
     gameMode: state.gameMode,
     playerCount: Object.keys(state.players).length,
   }));
+
+  const voice = useVoiceAvailable();
 
   const isClassic = gameMode === 'classic_mafia';
   const isDeadlock = gameMode === 'deadlock';
@@ -86,6 +123,20 @@ export default function GameSettingsUI() {
             </div>
           ))}
         </dl>
+        {isDeadlock && (
+          <Section title="Where you are going">
+            {settings.deadlockMap === SURPRISE_MAP ? (
+              <p className="leading-snug text-ink-muted">Nobody knows. The map is picked when the game starts.</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-4">
+                <StationPlan map={getStationMap(settings.deadlockMap)} className="h-28 w-40 shrink-0 rounded-2xl bg-[#0b0f16] p-2" />
+                <p className="min-w-[10rem] flex-1 leading-snug text-ink-muted">
+                  <strong className="font-display font-normal text-ink">{getStationMap(settings.deadlockMap).name}.</strong> {getStationMap(settings.deadlockMap).blurb}
+                </p>
+              </div>
+            )}
+          </Section>
+        )}
         {isDeadlock && roles.length > 0 && (
           <Section title="Roles you might get">
             <ul className="space-y-3">
@@ -122,7 +173,11 @@ export default function GameSettingsUI() {
     <div className="w-full space-y-4 p-5 pt-1">
       {isDeadlock && (
         <>
-          <Section title="The station">
+          <Section title="Where to">
+            <MapPicker value={settings.deadlockMap ?? getStationMap().id} onChange={id => networkManager.updateSettings({ ...settings, deadlockMap: id })} />
+          </Section>
+
+          <Section title="The game">
             <div>
               <p className="mb-2 font-bold text-ink">Impostors</p>
               <div className={segTray}>
@@ -152,6 +207,14 @@ export default function GameSettingsUI() {
             ] as const).map(({ key, ...rest }) => (
               <Slider key={key} {...rest} value={(settings[key] as number) ?? rest.min} onChange={v => updateSetting(key, v)} />
             ))}
+            {voice && (
+              <Toggle
+                label="Nearby voice"
+                hint="Talk while you walk, and only the people close to you can hear. Turn it off and everyone is quiet until a meeting."
+                on={settings.deadlockVoice !== false}
+                onChange={on => networkManager.updateSettings({ ...settings, deadlockVoice: on })}
+              />
+            )}
           </Section>
 
           <Section title="Special roles" hint="Maybe keeps people guessing. Always deals the role every game, as long as there is a seat for it.">

@@ -46,7 +46,7 @@ export interface Blip { x: number; y: number; at: number }
 /** Everything the buttons and labels need, recomputed as you move. */
 export interface Hud {
   place: string;
-  use: { kind: 'task' | 'fake' | 'repair' | 'button'; id: string; label: string } | null;
+  use: { kind: 'task' | 'fake' | 'repair' | 'button' | 'cams'; id: string; label: string } | null;
   reportId: string | null;
   killId: string | null;
   /** The person or body this role's ability would be used on. */
@@ -71,7 +71,8 @@ const DELAY_MS = 150;
 const ADRIFT_MS = 2500;
 
 class StationWorld {
-  map: StationMap = getStationMap();
+  /** The last one played on, so that a refresh does not start on the wrong one. */
+  map: StationMap = getStationMap(useGameStore.getState().deadlock.mapId);
   me = { x: 0, y: 0, face: 90, action: 0, gait: 0, moving: false };
   /** -1 until the host has told us where we are. */
   seq = -1;
@@ -377,6 +378,10 @@ class StationWorld {
         if (role.side === 'crew') use = { kind: 'task', id: best.id, label: best.name };
         else if (alive) use = { kind: 'fake', id: best.id, label: best.name };
       }
+    }
+    if (!use && alive && this.near(map.monitor.x, map.monitor.y, USE_RANGE)
+      && placeAt(map, me.x, me.y).roomId === map.monitor.roomId) {
+      use = { kind: 'cams', id: 'cams', label: 'Watch the cameras' };
     }
     if (!use && alive && this.near(map.button[0], map.button[1], BUTTON_RANGE)) {
       use = { kind: 'button', id: 'button', label: 'Emergency meeting' };

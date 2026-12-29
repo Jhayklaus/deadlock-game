@@ -24,7 +24,7 @@ import type {
   PlayerId,
   WinResult,
 } from '../lib/types';
-import { assignTasks } from '../data/stationMaps';
+import { assignTasks, chooseMap } from '../data/stationMaps';
 import type { StationRoleId } from '../data/stationRoles';
 import { dealStationRoles, sideOf } from '../data/stationRoles';
 import { createStationState } from '../lib/station/state';
@@ -86,6 +86,7 @@ export const deadlockMode: GameModeDefinition = {
     const crewIds = playerIds.filter(id => sideOf(roles[id]) === 'crew');
 
     const tasksPerCrew = Math.max(1, settings?.deadlockTasks ?? TASKS_PER_CREW);
+    const map = chooseMap(settings?.deadlockMap);
 
     const perPlayerPayloads: Record<PlayerId, PlayerPayload> = {};
     const taskAssignments: Record<PlayerId, string[]> = {};
@@ -95,7 +96,7 @@ export const deadlockMode: GameModeDefinition = {
       // your tasks?" is the first question asked in any meeting and someone
       // with no answer is caught for free — but it is labelled as cover and the
       // host will not accept any of it.
-      const tasks = assignTasks(tasksPerCrew);
+      const tasks = assignTasks(tasksPerCrew, map);
       taskAssignments[id] = tasks;
 
       perPlayerPayloads[id] = {
@@ -106,13 +107,14 @@ export const deadlockMode: GameModeDefinition = {
         commonWord: null,
         // Sent per player, so nobody learns anyone else's route.
         tasks: tasks,
+        mapId: map.id,
       };
     }
 
     const hostPrivateState: HostPrivateState = {
       impostorIds,
       // The live station, as one string: HostPrivateState holds no nested data.
-      stationJson: JSON.stringify(createStationState(playerIds, stationRoles, taskAssignments)),
+      stationJson: JSON.stringify(createStationState(playerIds, stationRoles, taskAssignments, map.id)),
       tasksTotal: crewIds.length * tasksPerCrew,
       tasksCompleted: 0,
       round: 1,

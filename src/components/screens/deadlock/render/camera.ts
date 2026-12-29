@@ -6,14 +6,13 @@
  * never lose track of where on the station you are looking.
  */
 import type { StationMap } from '../../../../data/stationMaps';
+import { mapBounds } from '../../../../data/stationMaps';
 
 export type Shot =
   | { readonly kind: 'whole' }
   | { readonly kind: 'follow'; readonly id: string }
   | { readonly kind: 'free' };
 
-/** The rooms and their walls, without the empty space around them. */
-const FRAME = { x: 70, y: 30, right: 80, bottom: 60 };
 /** Screen height the camera's own buttons take up at the bottom. */
 const BUTTONS = 62;
 const CLOSEST = 2;
@@ -28,19 +27,25 @@ export class WatchCamera {
   private goal: { x: number; y: number; scale: number };
   private size = { w: 0, h: 0 };
 
-  constructor(private readonly map: StationMap) {
+  constructor(private map: StationMap) {
     this.x = map.width / 2;
     this.y = map.height / 2;
     this.goal = { x: this.x, y: this.y, scale: 0 };
   }
 
+  /** Another game can be somewhere else altogether. */
+  visit(map: StationMap) {
+    if (map === this.map) return;
+    this.map = map;
+    this.scale = 0;
+    this.shot = { kind: 'whole' };
+  }
+
   private whole() {
     const { w, h } = this.size;
-    const { width, height } = this.map;
-    const across = width - FRAME.x - FRAME.right;
-    const down = height - FRAME.y - FRAME.bottom;
-    const scale = Math.max(0.05, Math.min(w / across, (h - BUTTONS) / down));
-    return { x: FRAME.x + across / 2, y: FRAME.y + down / 2 + BUTTONS / 2 / scale, scale };
+    const all = mapBounds(this.map);
+    const scale = Math.max(0.05, Math.min(w / all.w, (h - BUTTONS) / all.h));
+    return { x: all.x + all.w / 2, y: all.y + all.h / 2 + BUTTONS / 2 / scale, scale };
   }
 
   aim(shot: Shot) {

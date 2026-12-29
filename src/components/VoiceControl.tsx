@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { clsx } from 'clsx';
 import { useGameStore } from '../lib/store';
-import { voiceManager, type VoiceStatus } from '../lib/voice';
+import { voiceManager } from '../lib/voice';
+import { useVoice } from '../hooks/useVoice';
 import { Mic, MicOff, Volume2, MoonStar, Users, Skull } from 'lucide-react';
 
 const CHANNEL_LABEL: Record<string, { label: string; icon: typeof Users; tone: string }> = {
@@ -11,36 +12,50 @@ const CHANNEL_LABEL: Record<string, { label: string; icon: typeof Users; tone: s
 };
 
 /**
- * Microphone control for in-app voice.
+ * Keeps this player in the voice channel the game says they belong in, and
+ * shows the button for it.
+ *
+ * Mounted once, in the frame round every screen, so that it carries on
+ * underneath the ones that cover the frame up and bring a button of their own.
+ */
+export default function VoiceControl() {
+  const { myId, room, phase, accusedId, dead, nearby } = useGameStore(state => ({
+    myId: state.myId,
+    // The room keeps the name it was given, whoever ends up hosting it.
+    room: state.hostId && (state.roomCode ?? state.hostId),
+    phase: state.phase,
+    accusedId: state.accusedId,
+    dead: state.players[state.myId]?.isAlive === false,
+    nearby: state.settings.deadlockVoice !== false,
+  }));
+  // Re-ask for a grant whenever the phase changes — permissions are derived
+  // from it, and tokens are deliberately short-lived. Asked again twice, since
+  // the server goes by the host's word and may not have had it yet.
+  const ghost = dead && phase !== 'lobby' && phase !== 'game_over';
+  useEffect(() => {
+    if (!room || !myId) return;
+    const timers = [0, 1500, 5000].map(ms => setTimeout(() => voiceManager.sync(room, myId, ghost), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [room, myId, phase, accusedId, ghost, nearby]);
+
+  // Leave voice entirely when the player leaves the room.
+  useEffect(() => {
+    if (!room) voiceManager.leave();
+  }, [room]);
+
+  return room ? <VoiceButton /> : null;
+}
+
+/**
+ * The microphone, for in-app voice.
  *
  * Renders nothing at all unless the server has LiveKit configured, so a
  * deployment without credentials simply never sees it.
  */
-export default function VoiceControl() {
-  const { myId, hostId, phase, accusedId } = useGameStore(state => ({
-    myId: state.myId,
-    hostId: state.hostId,
-    phase: state.phase,
-    accusedId: state.accusedId,
-  }));
-
-  const [status, setStatus] = useState<VoiceStatus>(voiceManager.getStatus());
-
-  useEffect(() => voiceManager.subscribe(setStatus), []);
-
-  // Re-ask for a grant whenever the phase changes — permissions are derived
-  // from it, and tokens are deliberately short-lived.
-  useEffect(() => {
-    if (!hostId || !myId) return;
-    voiceManager.sync(hostId, myId);
-  }, [hostId, myId, phase, accusedId]);
-
-  // Leave voice entirely when the player leaves the room.
-  useEffect(() => {
-    if (!hostId) voiceManager.disconnect();
-  }, [hostId]);
-
-  if (!status.available || !hostId) return null;
+export function VoiceButton() {
+  const myId = useGameStore(state => state.myId);
+  const status = useVoice();
+  if (!status.available) return null;
 
   // No channel means this player has no voice right now (asleep at night).
   if (!status.channel) {

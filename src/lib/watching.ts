@@ -26,7 +26,7 @@ export function toneOf(mode: GameModeId, roleId: string | undefined): Tone {
 
 export const TONE_TEXT: Record<Tone, string> = {
   good: 'text-success',
-  odd: 'text-fuchsia-300',
+  odd: 'text-info',
   bad: 'text-danger',
 };
 

@@ -162,6 +162,8 @@ export interface Player {
   isOnline: boolean;
   isAlive: boolean;
   isBot?: boolean;
+  /** Which of `FACES` they are wearing. */
+  face?: number;
   // Role is NOT included here for security, or is strictly optional/local only
   role?: Role; 
   // Revealed upon death
@@ -175,6 +177,8 @@ export interface Player {
 export interface Spectator {
   id: PlayerId;
   name: string;
+  /** Kept for them, in case they sit back down. */
+  face?: number;
 }
 
 export type GamePhase =
@@ -416,6 +420,7 @@ export interface ChatMessage {
 // Network Message Types
 export type MessageType =
   | 'JOIN'
+  | 'PICK_FACE'
   | 'WELCOME'
   | 'PLAYER_UPDATE'
   | 'GAME_START'
@@ -464,6 +469,12 @@ export interface ChatMessagePayload extends BaseMessage {
 export interface JoinMessage extends BaseMessage {
   type: 'JOIN';
   payload: { name: string };
+}
+
+/** A guest asking the host for a face. The host says yes unless somebody has it. */
+export interface PickFaceMessage extends BaseMessage {
+  type: 'PICK_FACE';
+  payload: { face: number };
 }
 
 /** How the client's socket is doing, surfaced in the header. */
@@ -756,6 +767,7 @@ export interface ModeResultMessage extends BaseMessage {
 
 export type NetworkMessage =
   | JoinMessage
+  | PickFaceMessage
   | WelcomeMessage
   | PlayerUpdateMessage
   | GameStartMessage

@@ -1,133 +1,76 @@
-import { useEffect, useState } from 'react';
-import { clsx } from 'clsx';
+import { createPortal } from 'react-dom';
 import { isWatching, useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
-import { RoleIcon, roleThemes } from './RoleCard';
-import { UserX, Skull } from 'lucide-react';
-import { Role } from '../lib/types';
+import { roleLook } from '../data/roleLook';
+import { Avatar, Prop } from './art';
+import { RoleChip } from './game/RoleCards';
 
 /**
  * Shown after a vote resolves.
  *
- * Deliberately does NOT require a classic `Role`: side modes never populate
- * `allRoles`, so keying the elimination case on one made every side mode
- * announce "No One Eliminated" for a player it had just voted out. The host
- * now sends a humanised `revealedRole` with the result, and the classic role
- * art is a bonus when it happens to be available.
+ * Deliberately does NOT require a classic `Role`: the other games never fill in
+ * `allRoles`. The host sends a readable `revealedRole` with the result, and the
+ * figure for it is a bonus when we happen to know which one it is.
  */
 export default function EliminationReveal() {
-  const { eliminationResult, players, allRoles, revealRole } = useGameStore(state => ({
-    eliminationResult: state.eliminationResult,
+  const { result, players, allRoles, revealRole, mode } = useGameStore(state => ({
+    result: state.eliminationResult,
     players: state.players,
     allRoles: state.allRoles,
+    mode: state.gameMode,
     // A watching host already knows.
     revealRole: state.settings.revealRoleOnElimination === true || isWatching(state),
   }));
+  if (!result) return null;
 
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(true), 80);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!eliminationResult) return null;
-
-  const { eliminatedId, resultText, revealedRole } = eliminationResult;
+  const { eliminatedId, resultText, revealedRole } = result;
   const player = eliminatedId ? players[eliminatedId] : null;
 
-  // Classic art, when this mode has classic roles at all.
-  //
   // Gated on the setting rather than on `revealedRole` being absent, because
-  // the host holds `allRoles` locally: reading it here would show the host a
-  // role nobody else can see, which is worse than showing everyone.
-  const classicRole: Role | undefined =
-    revealRole && eliminatedId ? (allRoles?.[eliminatedId] || player?.role) : undefined;
-  const theme = classicRole ? roleThemes[classicRole] : null;
+  // the host holds everybody's role: reading it here would show the host
+  // something nobody else can see.
+  const watched = eliminatedId ? networkManager.observe() : null;
+  const roleId = revealRole && eliminatedId ? allRoles?.[eliminatedId] || player?.role || watched?.roles[eliminatedId] : null;
+  const roleName = roleId ? roleLook(mode, roleId).name : revealedRole ?? null;
 
-  // Whatever we can say they were — the classic role, or the mode's label.
-  const roleLabel = classicRole ? classicRole.replace(/_/g, ' ')
-    : revealedRole ?? (eliminatedId ? networkManager.observe()?.roleNames[eliminatedId] : null);
-
-  const eliminated = Boolean(eliminatedId && player);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
-      <div
-        className={clsx(
-          'w-full max-w-lg transition-all duration-700 ease-out-expo',
-          visible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-4'
-        )}
-      >
-        {eliminated ? (
-          <div className="relative overflow-hidden rounded-3xl border border-edge/70 bg-elevated edge-light shadow-2xl">
-            {/* Accent wash behind the reveal. */}
-            <div className="absolute inset-0 bg-ambient pointer-events-none" />
-
-            <div className="relative z-10 px-8 py-12 flex flex-col items-center text-center">
-              {classicRole ? (
-                <div className="mb-7 scale-75 origin-center">
-                  <RoleIcon role={classicRole} />
-                </div>
-              ) : (
-                <div className="mb-7 w-20 h-20 rounded-2xl grid place-items-center bg-danger/10 border border-danger/30">
-                  <Skull size={34} className="text-danger" strokeWidth={1.3} />
-                </div>
-              )}
-
-              <h2 className="font-display text-3xl md:text-4xl text-ink mb-1">
-                {player!.name}
-              </h2>
-
-              <p className="text-sm uppercase tracking-[0.3em] text-danger font-semibold mb-7">
-                was voted out
-              </p>
-
-              {!roleLabel && (
-                <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
-                  Their role goes with them. Work out whether the town got it
-                  right.
+  return createPortal(
+    <div role="status" className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-base p-4 font-sans text-ink animate-in fade-in duration-300">
+      <div className="wallpaper pointer-events-none absolute inset-0" />
+      <div className="relative w-full max-w-lg text-center">
+        {player ? (
+          <>
+            <div className="relative mx-auto h-52 w-52 sm:h-64 sm:w-64">
+              <Avatar player={player} className="h-full w-full animate-pop rounded-[56px] solid-shadow-lg" />
+              <span className="absolute -bottom-4 left-1/2 w-max -translate-x-1/2">
+                <span className="block animate-stamp rounded-2xl border-[5px] border-paper bg-[#d3243c] px-5 py-2 font-display text-2xl text-paper [animation-delay:700ms] sm:text-3xl">
+                  Voted out
+                </span>
+              </span>
+            </div>
+            <h2 className="mt-12 font-display text-display text-ink poster-lg sm:text-display-lg">{player.name}</h2>
+            {roleName ? (
+              <div className="mx-auto mt-6 flex w-fit animate-pop items-center gap-4 rounded-3xl bg-paper p-3 pr-6 text-left text-print solid-shadow [animation-delay:1200ms]">
+                {roleId && <RoleChip role={roleId} className="h-20 w-20 rounded-2xl" />}
+                <p className={roleId ? undefined : 'pl-3'}>
+                  <span className="block text-sm font-extrabold text-print/55">They were</span>
+                  <span className="font-display text-2xl leading-tight">{roleName}</span>
                 </p>
-              )}
-
-              {roleLabel && (
-                <div
-                  className={clsx(
-                    'px-5 py-2 rounded-full border bg-base/50 backdrop-blur-sm',
-                    theme ? 'border-edge/70' : 'border-accent/35'
-                  )}
-                >
-                  <span
-                    className={clsx(
-                      'text-base font-semibold uppercase tracking-[0.18em]',
-                      theme ? theme.color : 'text-accent'
-                    )}
-                  >
-                    {roleLabel}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="relative overflow-hidden rounded-3xl border border-edge/70 bg-elevated edge-light shadow-2xl px-8 py-12 text-center">
-            <div className="absolute inset-0 bg-ambient pointer-events-none" />
-            <div className="relative z-10">
-              <div className="w-20 h-20 mx-auto mb-7 rounded-2xl grid place-items-center bg-surface border border-edge/60">
-                <UserX size={34} className="text-ink-muted" strokeWidth={1.3} />
               </div>
-
-              <h2 className="font-display text-3xl md:text-4xl text-ink mb-4">
-                No one eliminated
-              </h2>
-
-              <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
-                {resultText}
+            ) : (
+              <p className="mx-auto mt-5 max-w-sm text-lg leading-snug text-ink-muted">
+                Their card goes with them. You will have to work out whether you got it right.
               </p>
-            </div>
-          </div>
+            )}
+          </>
+        ) : (
+          <>
+            <Prop id="shush" className="mx-auto h-60 w-60 animate-pop sm:h-72 sm:w-72" />
+            <h2 className="mt-2 font-display text-display text-ink poster-lg sm:text-display-lg">Nobody goes</h2>
+            <p className="mx-auto mt-5 max-w-sm text-lg leading-snug text-ink-muted">{resultText}</p>
+          </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

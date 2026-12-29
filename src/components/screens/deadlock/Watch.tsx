@@ -18,12 +18,12 @@ import ExitButton from '../../ExitButton';
 import SoundToggle from '../../SoundToggle';
 import { useObservation } from '../../watching/useObservation';
 import WatchingChat from '../../watching/WatchingChat';
-import CrewPortrait from './CrewPortrait';
+import { Avatar } from '../../art';
+import { segTray } from '../../ui/segments';
 import EventLog from './EventLog';
 import { StationScene } from './render/scene';
 import type { Shot } from './render/camera';
 import { WatchCamera } from './render/camera';
-import { useSuits } from './useSuits';
 import { useNow } from './useNow';
 
 /**
@@ -95,16 +95,16 @@ export default function Watch() {
           />
           <SabotageAlert />
           <div className="absolute inset-x-0 bottom-2.5 flex justify-center px-2 sm:bottom-4">
-            <div className="flex items-center gap-1 rounded-xl border border-edge/70 bg-elevated/90 p-1 shadow-lg backdrop-blur-sm">
-              <CameraButton label="Whole station" on={shot.kind === 'whole'} onClick={() => aim({ kind: 'whole' })}><Scan size={17} /></CameraButton>
-              <CameraButton label="Zoom out" onClick={() => zoom(1 / 1.35)}><Minus size={17} /></CameraButton>
-              <CameraButton label="Zoom in" onClick={() => zoom(1.35)}><Plus size={17} /></CameraButton>
-              <span className="mx-1 h-6 w-px bg-edge" />
-              <CameraButton label="Previous player" onClick={() => step(-1)}><ChevronLeft size={18} /></CameraButton>
-              <span className="w-[6.5rem] truncate px-1 text-center text-xs font-semibold text-ink sm:w-32">
+            <div className="flex items-center gap-1 rounded-2xl bg-surface p-1.5 solid-shadow-sm">
+              <CameraButton label="Whole station" on={shot.kind === 'whole'} onClick={() => aim({ kind: 'whole' })}><Scan size={20} strokeWidth={2.75} /></CameraButton>
+              <CameraButton label="Zoom out" onClick={() => zoom(1 / 1.35)}><Minus size={20} strokeWidth={2.75} /></CameraButton>
+              <CameraButton label="Zoom in" onClick={() => zoom(1.35)}><Plus size={20} strokeWidth={2.75} /></CameraButton>
+              <span className="mx-1 h-7 w-0.5 rounded-full bg-edge" />
+              <CameraButton label="Previous player" onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.75} /></CameraButton>
+              <span className="w-[6.5rem] truncate px-1 text-center text-sm font-extrabold text-ink sm:w-36">
                 {followed ? players[followed]?.name ?? 'Someone' : shot.kind === 'whole' ? 'Everyone' : 'Free camera'}
               </span>
-              <CameraButton label="Next player" onClick={() => step(1)}><ChevronRight size={18} /></CameraButton>
+              <CameraButton label="Next player" onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.75} /></CameraButton>
             </div>
           </div>
         </div>
@@ -132,8 +132,8 @@ function CameraButton({ label, on, onClick, children }: {
       title={label}
       aria-pressed={on}
       className={clsx(
-        'grid h-10 w-10 place-items-center rounded-lg transition-colors',
-        on ? 'bg-accent/20 text-accent' : 'text-ink-muted hover:bg-surface hover:text-ink'
+        'grid h-11 w-11 place-items-center rounded-xl transition-colors',
+        on ? 'bg-accent text-print' : 'text-ink hover:bg-pit/50'
       )}
     >
       {children}
@@ -146,11 +146,11 @@ function TopBar({ rounds }: { rounds: number }) {
     done: state.deadlock.tasksCompleted, total: state.deadlock.tasksTotal,
   }));
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-edge/60 bg-elevated/80 px-3 py-1.5 sm:gap-5 sm:px-4 sideways:py-0.5">
-      <p className="flex items-center gap-2 text-sm font-semibold text-accent">
-        <Eye size={17} /> <span className="hidden sm:inline">Watching</span>
+    <header className="flex shrink-0 items-center gap-3 bg-base px-3 pb-3 pt-2 sm:gap-5 sm:px-4 sideways:pb-2 sideways:pt-1">
+      <p className="flex items-center gap-2 font-display text-accent">
+        <Eye size={22} strokeWidth={2.5} /> <span className="hidden sm:inline">Watching</span>
       </p>
-      <p className="whitespace-nowrap text-sm text-ink-muted">Round <span className="font-mono text-ink">{rounds}</span></p>
+      <p className="whitespace-nowrap font-bold text-ink">Round <span className="font-display text-sm">{rounds}</span></p>
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <div
           role="progressbar"
@@ -158,12 +158,12 @@ function TopBar({ rounds }: { rounds: number }) {
           aria-valuemin={0}
           aria-valuemax={total}
           aria-valuenow={done}
-          className="h-2.5 w-full max-w-60 overflow-hidden rounded-full border border-edge bg-base"
+          className="h-4 w-full max-w-60 overflow-hidden rounded-full bg-surface"
         >
           <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </div>
-        <span className="whitespace-nowrap text-xs text-ink-muted">
-          <span className="font-mono tabular-nums text-ink">{done}/{total}</span> <span className="hidden sm:inline">repairs</span>
+        <span className="whitespace-nowrap text-sm text-ink-muted">
+          <span className="font-bold tabular text-ink">{done}/{total}</span> <span className="hidden sm:inline">repairs</span>
         </span>
       </div>
       <ConnectionBadge />
@@ -184,15 +184,15 @@ function SabotageAlert() {
       <p
         role="alert"
         className={clsx(
-          'flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-sm font-semibold shadow-lg',
-          kind === 'reactor' ? 'border-red-400 bg-red-950/90 text-red-100' : 'border-amber-400/60 bg-amber-950/90 text-amber-100'
+          'flex items-center gap-2.5 rounded-2xl px-4 py-2.5 font-bold solid-shadow-sm',
+          kind === 'reactor' ? 'animate-throb bg-[#e5344a] text-white' : 'bg-warning text-print'
         )}
       >
-        <Icon size={17} />
+        <Icon size={22} strokeWidth={2.5} />
         {kind === 'lights' ? 'Lights out for the crew'
           : kind === 'doors' ? `${getStationRoom(sabotage.roomId)?.name ?? 'A room'} is sealed`
           : 'Reactor meltdown'}
-        <span className="font-mono tabular-nums">{Math.max(0, Math.ceil((sabotage.endsAt - now) / 1000))}s</span>
+        <span className="font-display">{Math.max(0, Math.ceil((sabotage.endsAt - now) / 1000))}s</span>
       </p>
     </div>
   );
@@ -220,17 +220,17 @@ function SidePanel({ seen, followed, onFollow }: {
   return (
     <aside
       aria-label="Everyone aboard"
-      className="flex h-[46%] shrink-0 flex-col border-t border-edge/60 bg-elevated/60 lg:h-auto lg:w-[23rem] lg:border-l lg:border-t-0 sideways:h-auto sideways:w-64 sideways:border-l sideways:border-t-0"
+      className="flex h-[46%] shrink-0 flex-col bg-base lg:h-auto lg:w-[25rem] sideways:h-auto sideways:w-72"
     >
-      <div className={clsx('min-h-0 overflow-y-auto lg:block lg:max-h-[62%] lg:shrink-0 lg:border-b lg:border-edge/60', tab === 'crew' ? 'order-2 flex-1 lg:order-none lg:flex-none' : 'hidden')}>
-        <ul className="space-y-1 p-2">
+      <div className={clsx('min-h-0 overflow-y-auto lg:block lg:max-h-[62%] lg:shrink-0', tab === 'crew' ? 'order-2 flex-1 lg:order-none lg:flex-none' : 'hidden')}>
+        <ul className="space-y-2 p-3">
           {crew.map(p => (
             <CrewRow key={p.id} player={p} seen={seen} followed={p.id === followed} onFollow={() => onFollow(p.id)} />
           ))}
         </ul>
       </div>
 
-      <div role="tablist" aria-label="Details" className="flex shrink-0 gap-1 border-b border-edge/60 p-1.5">
+      <div role="tablist" aria-label="Details" className={clsx(segTray, 'mx-3 my-2 shrink-0')}>
         {tabs.map(([id, label]) => (
           <button
             key={id}
@@ -239,11 +239,11 @@ function SidePanel({ seen, followed, onFollow }: {
             aria-selected={tab === id}
             onClick={() => setTab(id)}
             className={clsx(
-              'min-h-[38px] flex-1 rounded-lg px-2 text-xs font-semibold transition-colors',
+              'min-h-[42px] flex-1 rounded-xl px-2 text-sm font-extrabold transition-colors',
               id === 'crew' && 'lg:hidden',
               // With the crew always up, its tab stands for the log.
-              tab === id || (tab === 'crew' && id === 'log') ? 'text-ink' : 'text-ink-muted hover:text-ink',
-              tab === id ? 'bg-surface' : tab === 'crew' && id === 'log' && 'lg:bg-surface max-lg:text-ink-muted'
+              tab === id ? 'bg-paper text-print' : 'text-ink-muted hover:text-ink',
+              tab === 'crew' && id === 'log' && 'lg:bg-paper lg:text-print lg:hover:text-print'
             )}
           >
             {label}
@@ -252,7 +252,7 @@ function SidePanel({ seen, followed, onFollow }: {
       </div>
 
       {tab === 'chat'
-        ? <WatchingChat className="order-3 min-h-0 flex-1 p-2" />
+        ? <WatchingChat className="order-3 min-h-0 flex-1 p-3 pt-0" />
         : <EventLog log={log} className={clsx('order-3 min-h-0 flex-1 overflow-y-auto py-1.5', tab === 'crew' && 'hidden lg:block')} />}
     </aside>
   );
@@ -262,7 +262,6 @@ function CrewRow({ player, seen, followed, onFollow }: {
   player: Player; seen: Observation; followed: boolean; onFollow: () => void;
 }) {
   const { players, phase } = useGameStore(state => ({ players: state.players, phase: state.phase }));
-  const suits = useSuits();
   const { station } = seen;
   const s = station.state;
   const { id } = player;
@@ -291,37 +290,33 @@ function CrewRow({ player, seen, followed, onFollow }: {
         aria-pressed={followed}
         title={followed ? 'Back to the whole station' : `Follow ${player.name}`}
         className={clsx(
-          'flex w-full items-center gap-2.5 rounded-xl border px-2 py-1.5 text-left transition-colors',
-          followed ? 'border-accent/70 bg-accent/10' : 'border-transparent',
-          player.isAlive ? !followed && 'hover:border-edge hover:bg-surface/50' : 'cursor-default opacity-60'
+          'flex w-full items-center gap-3 rounded-2xl p-2 text-left transition-colors',
+          followed ? 'bg-surface ring-[3px] ring-accent' : 'bg-elevated',
+          player.isAlive ? !followed && 'hover:bg-surface' : 'cursor-default opacity-60'
         )}
       >
-        <span className="grid w-8 shrink-0 place-items-center">
-          {player.isAlive
-            ? <CrewPortrait suit={suits[id] ?? 0} size={42} />
-            : <CrewPortrait suit={suits[id] ?? 0} size={18} pose="body" />}
-        </span>
+        <Avatar player={player} dead={!player.isAlive} className="h-12 w-12 shrink-0 rounded-xl" />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={clsx('truncate text-sm font-semibold text-ink', !player.isAlive && 'line-through')}>{player.name}</span>
-            <span className={clsx('shrink-0 text-xs font-semibold', TONE_TEXT[toneOf('deadlock', role.id)])}>{role.name}</span>
-            <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
+            <span className={clsx('truncate font-bold text-ink', !player.isAlive && 'line-through')}>{player.name}</span>
+            <span className={clsx('shrink-0 text-sm font-bold', TONE_TEXT[toneOf('deadlock', role.id)])}>{role.name}</span>
+            <span className="ml-auto shrink-0 text-xs font-bold tabular text-ink-muted">
               {role.side === 'crew' && tasks.length > 0 && `${s?.done[id]?.length ?? 0}/${tasks.length}`}
               {role.id === 'station_scavenger' && `${s?.eaten[id] ?? 0}/${s?.appetite ?? 0} eaten`}
               {player.isAlive && armed && role.side !== 'crew' && (wait > 0 ? <><span className="sideways:hidden">kill in </span>{wait}s</> : <span className="text-danger">can kill</span>)}
             </span>
           </span>
-          <span className="block text-xs leading-snug text-ink-muted">{doing}</span>
+          <span className="block text-sm leading-snug text-ink-muted">{doing}</span>
           {player.isAlive && (mask || doubt || medic || tracker) && (
-            <span className="mt-0.5 flex flex-wrap gap-x-2.5 text-[11px] leading-snug">
+            <span className="mt-0.5 flex flex-wrap gap-x-2.5 text-xs leading-snug">
               {mask && <span className="text-warning">Looks like {nameOf(mask)}</span>}
               {doubt && (
                 <span className={doubt.doubt >= 60 ? 'text-warning' : 'text-ink-muted'}>
                   {doubt.doubt >= 100 ? 'Certain about' : 'Suspects'} {nameOf(doubt.id)}{doubt.doubt < 100 && ` (${doubt.doubt}%)`}
                 </span>
               )}
-              {medic && <span className="text-cyan-300">Shielded by {nameOf(medic)}</span>}
-              {tracker && <span className="text-cyan-300">Tagged by {nameOf(tracker)}</span>}
+              {medic && <span className="text-info">Shielded by {nameOf(medic)}</span>}
+              {tracker && <span className="text-info">Tagged by {nameOf(tracker)}</span>}
             </span>
           )}
         </span>

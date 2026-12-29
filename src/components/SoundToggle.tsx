@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { clsx } from 'clsx';
 import { Volume2, VolumeX } from 'lucide-react';
+import { HeaderButton } from './HeaderButton';
 import { soundManager } from '../lib/sound';
 
 /**
@@ -16,19 +16,12 @@ export default function SoundToggle() {
   useEffect(() => soundManager.onMuteChange(setMuted), []);
 
   return (
-    <button
-      onClick={() => soundManager.toggleMuted()}
-      title={muted ? 'Unmute sound' : 'Mute sound'}
-      aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+    <HeaderButton
+      icon={muted ? VolumeX : Volume2}
+      label={muted ? 'Unmute sound' : 'Mute sound'}
       aria-pressed={muted}
-      className={clsx(
-        'inline-flex h-11 w-11 items-center justify-center rounded-xl border transition-colors',
-        muted
-          ? 'bg-surface/60 border-edge/60 text-ink-muted/70 hover:text-ink'
-          : 'bg-surface/60 border-edge/60 text-ink-muted hover:text-ink hover:border-accent/50'
-      )}
-    >
-      {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-    </button>
+      onClick={() => soundManager.toggleMuted()}
+      className={muted ? 'opacity-60' : undefined}
+    />
   );
 }

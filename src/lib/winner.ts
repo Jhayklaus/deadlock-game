@@ -1,4 +1,5 @@
-import type { PlayerId } from './types';
+import type { ClassicWinner, PlayerId, Role } from './types';
+import { isMafiaRole, isTownRole } from './types';
 import type { StationSide } from '../data/stationRoles';
 import { STATION_ROLES } from '../data/stationRoles';
 
@@ -71,4 +72,19 @@ export function winningRoles(winnerId: string | null): ReadonlyArray<string> {
 /** "The Crew win", but "The Jester wins". */
 export function winVerb(label: string | null | undefined): 'win' | 'wins' {
   return /(s|crew|town|mafia)$/i.test((label ?? '').trim()) ? 'win' : 'wins';
+}
+
+/**
+ * Classic Mafia's version. A few roles win on their own terms, so the host
+ * sends along who else got what they wanted.
+ */
+export function classicWon(winner: ClassicWinner, role: Role | undefined, alsoWon: boolean): boolean {
+  if (alsoWon) return true;
+  switch (winner) {
+    case 'town': return isTownRole(role);
+    case 'mafia': return isMafiaRole(role);
+    case 'serial_killer': return role === 'serial_killer';
+    // The rest win alone, and whoever did is in `alsoWon`.
+    default: return false;
+  }
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useGameStore } from '../../../lib/store';
 import { sideOf } from '../../../data/stationRoles';
+import { CrewArt } from '../../art';
 import CrewPortrait from './CrewPortrait';
 
 /** The last thing you see alive: who did it. */
@@ -24,17 +25,18 @@ export default function DeathCard({ onClose }: { onClose: () => void }) {
     <button
       type="button"
       onClick={onClose}
-      className="absolute inset-0 z-40 flex w-full cursor-pointer flex-col items-center justify-center bg-red-950/80 animate-in fade-in duration-200"
+      className="absolute inset-0 z-40 flex w-full cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#a3142c] animate-in fade-in duration-200"
     >
-      <span className="flex w-full items-end justify-center gap-6 border-y-4 border-red-500/70 bg-black/80 py-8 animate-in zoom-in-95 duration-300 sm:gap-14">
-        {killer && <CrewPortrait suit={colors[killer.id] ?? 0} size={150} />}
-        <CrewPortrait suit={colors[myId] ?? 0} size={92} pose="body" />
+      <span className="sunburst absolute inset-0 opacity-40" aria-hidden="true" />
+      <span className="relative flex items-end justify-center gap-4 sm:gap-10 sideways:gap-6">
+        {killer && <CrewArt suit={colors[killer.id] ?? 0} className="h-56 w-56 animate-pop sm:h-80 sm:w-80 sideways:h-40 sideways:w-40" />}
+        <span className="pb-4"><CrewPortrait suit={colors[myId] ?? 0} size={92} pose="body" /></span>
       </span>
-      <span className="mt-6 px-4 text-center font-display text-3xl text-red-200 sm:text-4xl">
+      <span className="relative -mt-3 animate-stamp rounded-3xl bg-paper px-7 py-4 text-center font-display text-3xl text-print shadow-[0_8px_0_#4d0512] sm:text-5xl">
         {myKilledBy ? `${myKilledBy} killed you` : 'You are dead'}
       </span>
-      <span className="mt-2 max-w-sm px-4 text-center text-sm text-red-100/80">
-        {!myKilledBy && myDeathReason && <span className="mb-1 block text-[1rem] text-red-100">{myDeathReason}</span>}
+      <span className="relative mt-6 max-w-md px-5 text-center text-lg font-bold leading-snug text-paper">
+        {!myKilledBy && myDeathReason && <span className="mb-1 block">{myDeathReason}</span>}
         You are a ghost now. Walls will not stop you
         {side === 'crew' ? ', and finishing your tasks still helps the crew.' : side === 'impostor' ? ', and you can still sabotage.' : '.'}
       </span>

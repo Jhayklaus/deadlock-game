@@ -48,17 +48,17 @@ export default function TouchStick() {
     >
       {base ? (
         <div
-          className="pointer-events-none fixed h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/25 bg-black/25"
+          className="pointer-events-none fixed h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pit/60 ring-4 ring-paper/40"
           style={{ left: base.x, top: base.y }}
         >
           <div
-            className="absolute left-1/2 top-1/2 h-12 w-12 rounded-full border border-white/50 bg-white/30"
+            className="absolute left-1/2 top-1/2 h-12 w-12 rounded-full bg-paper shadow-[0_4px_0_rgb(var(--pit))]"
             style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
           />
         </div>
       ) : (
-        <div className="pointer-events-none absolute bottom-10 left-10 grid h-24 w-24 place-items-center rounded-full border-2 border-dashed border-white/20 text-center text-[11px] leading-tight text-white/50">
-          drag to walk
+        <div className="pointer-events-none absolute bottom-10 left-10 grid h-28 w-28 place-items-center rounded-full bg-pit/45 text-center font-extrabold leading-tight text-paper/80 ring-4 ring-paper/25">
+          drag to<br />walk
         </div>
       )}
     </div>

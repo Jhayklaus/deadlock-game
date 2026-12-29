@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { clsx } from 'clsx';
+import { Check, Info, Siren } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { useVoting } from '../../../hooks/useVoting';
 import { stationScore } from '../../../lib/station/score';
 import { getConsole, getStationRoom } from '../../../data/stationMaps';
 import { stationRole } from '../../../data/stationRoles';
-import ChatBox from '../../ChatBox';
-import DeadChat from '../../DeadChat';
-import MobileChatDrawer from '../../MobileChatDrawer';
+import type { Player } from '../../../lib/types';
+import { CrewArt } from '../../art';
+import { FaceBoard, Headline, Notice, Table } from '../../game/Table';
 import { Card } from '../../ui/Card';
 import { Button } from '../../ui/Button';
-import { Siren, SkipForward, CheckCircle, Check, Info, Megaphone } from 'lucide-react';
 import CrewPortrait from './CrewPortrait';
 import { useSuits } from './useSuits';
 
@@ -36,7 +36,6 @@ export default function Meeting() {
   }));
   const { voteCounts, phase, selectedVote, setSelectedVote, hasVoted, handleVote, handleSkip } = useVoting();
 
-  const suits = useSuits();
   const role = stationRole(myModeRoleId);
   const isImpostor = role.side === 'impostor';
   const call = deadlock.lastMeeting;
@@ -47,129 +46,103 @@ export default function Meeting() {
   const canVote = isAlive && phase === 'voting' && !hasVoted;
   const board = Object.values(players).sort((a, b) => Number(b.isAlive) - Number(a.isAlive));
 
-  return (
-    <div className="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-5 pb-28 lg:pb-0">
-      <CallSplash />
+  const under = (p: Player) => {
+    if (!p.isAlive) return 'Dead';
+    if (p.id === myId) return 'You';
+    if (p.id === call?.callerId) return 'Called it';
+    return isImpostor && deadlock.teammates.includes(p.id) ? <span className="font-bold text-danger">Impostor too</span> : null;
+  };
 
-      <div className="lg:col-span-7 space-y-5">
-        <Card variant="glass">
-          <div className="mb-5 text-center">
-            <h2 className="flex items-center justify-center gap-2.5 font-display text-2xl text-accent">
-              {victim ? <Megaphone size={22} /> : <Siren size={22} />}
-              {victim ? 'Body reported' : 'Emergency meeting'}
-            </h2>
+  return (
+    <>
+      <CallSplash />
+      <Table chat={isAlive ? 'global' : 'dead'} side={isAlive ? <Jobs mine={role.side === 'crew'} /> : undefined}>
+        <Card variant="glass" padding="lg">
+          <Headline art={victim ? 'grave' : 'ballot'} title={victim ? 'Body reported' : 'Emergency meeting'}>
             {call && (
-              <p className="mt-1.5 text-sm text-ink">
+              <p className="text-ink">
                 {victim ? <><strong>{caller}</strong> found <strong>{victim}</strong> in {call.place}.</> : <><strong>{caller}</strong> pressed the button.</>}
               </p>
             )}
-            <p className="mt-1 text-sm text-ink-muted">
+            <p>
               {!isAlive ? 'You can watch, but the living cannot hear you.'
                 : phase === 'day_discussion'
                   ? isImpostor ? 'Say where you were, and hope nobody was watching.'
                     : role.id === 'station_jester' ? 'Get them to vote for you. Do not look like you are trying.' : 'Say where you were and who you saw. The vote comes next.'
-                  : hasVoted ? 'Vote cast. Waiting for the rest.' : 'Pick someone to eject, or skip.'}
+                  : hasVoted ? 'Your vote is in. Waiting for the rest.' : 'Pick someone to eject, or skip.'}
             </p>
-            {isAlive && note && (
-              <p className="mx-auto mt-3 flex max-w-md items-center justify-center gap-2 rounded-xl border border-cyan-300/40 bg-cyan-950/60 px-3.5 py-2 text-sm text-cyan-50">
-                <Info size={15} className="shrink-0" /> <span>{note} <span className="text-cyan-200/70">Only you know this.</span></span>
-              </p>
-            )}
-          </div>
+          </Headline>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5" role={canVote ? 'radiogroup' : undefined} aria-label="The crew">
-            {board.map(p => {
-              const picked = selectedVote === p.id;
-              const votes = phase === 'voting' ? voteCounts?.[p.id] ?? 0 : 0;
-              const mate = isImpostor && deadlock.teammates.includes(p.id);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role={canVote ? 'radio' : undefined}
-                  aria-checked={canVote ? picked : undefined}
-                  disabled={!canVote || !p.isAlive}
-                  onClick={() => setSelectedVote(p.id)}
-                  className={clsx(
-                    'relative flex min-h-[68px] items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors',
-                    !p.isAlive ? 'border-edge/40 bg-base/30 opacity-55'
-                      : picked ? 'border-accent bg-accent/15'
-                      : 'border-edge/60 bg-base/50',
-                    canVote && p.isAlive && !picked && 'hover:border-accent/60'
-                  )}
-                >
-                  <span className="grid w-12 shrink-0 place-items-center">
-                    {p.isAlive
-                      ? <CrewPortrait suit={suits[p.id] ?? 0} size={52} />
-                      : <CrewPortrait suit={suits[p.id] ?? 0} size={25} pose="body" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className={clsx('block truncate text-sm font-semibold', mate ? 'text-danger' : 'text-ink', !p.isAlive && 'line-through')}>
-                      {p.name}
-                    </span>
-                    <span className="block text-[11px] text-ink-muted">
-                      {!p.isAlive ? 'Dead' : p.id === myId ? 'You' : p.id === call?.callerId ? 'Called it' : mate ? 'Impostor too' : ' '}
-                    </span>
-                  </span>
-                  {votes > 0 && (
-                    <span className="absolute right-2 top-2 grid h-6 min-w-[1.5rem] place-items-center rounded-full bg-accent px-1.5 text-xs font-bold text-base" aria-label={`${votes} votes`}>
-                      {votes}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {isAlive && note && (
+            <div className="mb-6 flex items-start gap-3 rounded-2xl bg-info px-5 py-4 font-bold leading-snug text-print">
+              <Info size={22} strokeWidth={2.5} className="shrink-0" />
+              <p>{note} <span className="font-medium text-print/70">Only you know this.</span></p>
+            </div>
+          )}
+          {!isAlive && myDeathReason && (
+            <Notice label="What happened">{myDeathReason}{myKilledBy && <> It was <span className="text-[#c01f38]">{myKilledBy}</span>.</>}</Notice>
+          )}
+
+          <FaceBoard
+            players={board}
+            label="The crew"
+            value={selectedVote}
+            onPick={setSelectedVote}
+            votes={phase === 'voting' ? voteCounts ?? undefined : undefined}
+            note={under}
+            locked={p => !p.isAlive}
+            closed={!canVote}
+          />
 
           {canVote && (
-            <div className="mt-5 flex gap-3">
-              <Button onClick={handleSkip} variant="secondary" fullWidth>
-                <SkipForward size={16} /> Skip
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+              <Button onClick={handleVote} disabled={!selectedVote} size="lg" className="sm:order-2 sm:flex-[2]">
+                <span className="truncate">{selectedVote ? `Eject ${players[selectedVote]?.name ?? ''}` : 'Eject'}</span>
               </Button>
-              <Button onClick={handleVote} disabled={!selectedVote} variant="accent" fullWidth>
-                <CheckCircle size={16} /> {selectedVote ? `Eject ${players[selectedVote]?.name ?? ''}` : 'Eject'}
-              </Button>
+              <Button onClick={handleSkip} variant="secondary" size="lg" className="sm:flex-1">Skip</Button>
             </div>
           )}
         </Card>
+      </Table>
+    </>
+  );
+}
 
-        {!isAlive && myDeathReason && (
-          <p className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-center text-sm text-ink">
-            {myDeathReason}{myKilledBy && <> It was <strong className="text-danger">{myKilledBy}</strong>.</>}
-          </p>
-        )}
+/** What you were in the middle of. Useful when somebody asks. */
+function Jobs({ mine }: { mine: boolean }) {
+  const deadlock = useGameStore(state => state.deadlock);
+  if (deadlock.myTasks.length === 0) return null;
+  return (
+    <Card variant="glass" className="hidden lg:block">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h3 className="text-lg font-extrabold text-ink">{mine ? 'Your tasks' : 'Your cover story'}</h3>
+        <p className="text-sm text-ink-muted">Station repairs: {deadlock.tasksCompleted}/{deadlock.tasksTotal}</p>
       </div>
+      <TaskLines />
+    </Card>
+  );
+}
 
-      <div className="hidden lg:flex lg:col-span-5 flex-col gap-4 sticky top-6 h-fit">
-        {isAlive && (
-          <Card variant="glass" padding="sm">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <p className="font-semibold text-ink">{role.side === 'crew' ? 'Your tasks' : 'Your cover story'}</p>
-              <p className="text-ink-muted">Station repairs: {deadlock.tasksCompleted}/{deadlock.tasksTotal}</p>
-            </div>
-            <ul className="space-y-1">
-              {deadlock.myTasks.map(id => {
-                const done = deadlock.myTasksDone.includes(id);
-                const c = getConsole(id);
-                return (
-                  <li key={id} className={clsx('flex items-center gap-2 text-sm', done ? 'text-success' : 'text-ink')}>
-                    <span className={clsx('grid h-3.5 w-3.5 shrink-0 place-items-center rounded-sm border', done ? 'border-success' : 'border-ink-muted/60')}>
-                      {done && <Check size={10} />}
-                    </span>
-                    {getStationRoom(c?.roomId)?.name}: {c?.name}
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-        )}
-        <div className="h-[520px]">
-          {isAlive ? <ChatBox /> : <DeadChat className="h-full max-w-none" />}
-        </div>
-      </div>
-
-      <MobileChatDrawer channel={isAlive ? 'global' : 'dead'} />
-    </div>
+/** The jobs you were given, and which of them are done. */
+export function TaskLines({ className }: { className?: string }) {
+  const deadlock = useGameStore(state => state.deadlock);
+  return (
+    <ul className={clsx('space-y-2', className)}>
+      {deadlock.myTasks.map(id => {
+        const c = getConsole(id);
+        const done = deadlock.myTasksDone.includes(id);
+        return (
+          <li key={id} className="flex items-start gap-2.5 leading-snug">
+            <span className={clsx('grid h-5 w-5 shrink-0 place-items-center rounded-md', done ? 'bg-success text-print' : 'bg-pit')}>
+              {done && <Check size={14} strokeWidth={4} />}
+            </span>
+            <span className={done ? 'text-ink-muted line-through' : 'text-ink'}>
+              <strong className={done ? undefined : 'text-warning'}>{getStationRoom(c?.roomId)?.name}</strong>: {c?.name}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -192,18 +165,26 @@ export function CallSplash() {
       type="button"
       data-theme="deadlock"
       onClick={() => setShow(false)}
-      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-black/85 font-sans animate-in fade-in duration-150"
+      className={clsx(
+        'fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center overflow-hidden font-sans animate-in fade-in duration-150',
+        call.bodyId ? 'bg-[#a3142c]' : 'bg-[#b8600a]'
+      )}
     >
-      <span className="flex w-full items-end justify-center gap-6 border-y-4 border-red-500 bg-red-950 py-8 animate-in zoom-in-95 duration-300 sm:gap-12">
-        <CrewPortrait suit={colors[call.callerId] ?? 0} size={150} />
+      <span className="sunburst absolute inset-0 opacity-40" aria-hidden="true" />
+      <span className="relative flex items-end justify-center gap-4 sm:gap-10">
+        <CrewArt suit={colors[call.callerId] ?? 0} className="h-56 w-56 animate-pop sm:h-80 sm:w-80 sideways:h-40 sideways:w-40" />
         {call.bodyId
-          ? <CrewPortrait suit={colors[call.bodyId] ?? 0} size={88} pose="body" />
-          : <Siren size={110} className="text-red-400" />}
+          ? <span className="pb-4"><CrewPortrait suit={colors[call.bodyId] ?? 0} size={96} pose="body" /></span>
+          : (
+            <span className="mb-6 grid h-28 w-28 animate-throb place-items-center rounded-full bg-[#e5344a] text-white shadow-[inset_0_6px_0_#ff8f8f,0_12px_0_#5c0716] sm:h-36 sm:w-36">
+              <Siren size={64} strokeWidth={2.5} />
+            </span>
+          )}
       </span>
-      <span className="mt-6 px-4 text-center font-display text-3xl text-red-200 sm:text-5xl">
+      <span className="relative -mt-3 animate-stamp rounded-3xl bg-paper px-7 py-4 text-center font-display text-3xl text-print shadow-[0_8px_0_rgb(0_0_0/0.45)] sm:text-6xl">
         {call.bodyId ? 'Body reported' : 'Emergency meeting'}
       </span>
-      <span className="mt-2 px-4 text-center text-[1rem] text-red-100/85">
+      <span className="relative mt-6 px-5 text-center text-xl font-bold text-paper">
         {players[call.callerId]?.name ?? 'Someone'}
         {call.bodyId ? ` found ${players[call.bodyId]?.name ?? 'a crewmate'} in ${call.place}` : ' pressed the button'}
       </span>

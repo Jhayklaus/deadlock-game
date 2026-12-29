@@ -28,10 +28,9 @@ export default function ConnectionBadge() {
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10
-          px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.15em] text-warning"
+        className="flex h-11 items-center gap-2 rounded-2xl bg-warning px-3.5 text-sm font-extrabold text-print"
       >
-        <Loader2 size={12} className="animate-spin" />
+        <Loader2 size={17} strokeWidth={3} className="animate-spin" />
         <span className="hidden sm:inline">Waking the server</span>
       </div>
     );
@@ -52,13 +51,13 @@ export default function ConnectionBadge() {
       role="status"
       aria-live="polite"
       className={clsx(
-        'flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.15em]',
+        'flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold tracking-[0.15em]',
         state === 'offline'
-          ? 'border-danger/40 bg-danger/10 text-danger'
-          : 'border-warning/40 bg-warning/10 text-warning'
+          ? 'bg-danger'
+          : 'bg-warning'
       )}
     >
-      <Icon size={12} className={meta.spin ? 'animate-spin' : undefined} />
+      <Icon size={17} strokeWidth={3} className={meta.spin ? 'animate-spin' : undefined} />
       <span className="hidden sm:inline">{meta.text}</span>
     </div>
   );

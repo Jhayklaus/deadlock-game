@@ -8,9 +8,10 @@ import { doingNow, TONE_TEXT, toneOf } from '../../lib/watching';
 import type { Player } from '../../lib/types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import CrewPortrait from '../screens/deadlock/CrewPortrait';
 import EventLog from '../screens/deadlock/EventLog';
-import { useSuits } from '../screens/deadlock/useSuits';
+import { Avatar } from '../art';
+import { RoleChip } from '../game/RoleCards';
+import { Votes } from '../game/Table';
 import { CallSplash } from '../screens/deadlock/Meeting';
 import WatchingChat from './WatchingChat';
 import { useObservation } from './useObservation';
@@ -68,26 +69,26 @@ export default function WatchTable() {
   };
 
   return (
-    <div className="grid w-full max-w-7xl grid-cols-1 gap-5 lg:grid-cols-12">
+    <div className="grid w-full max-w-7xl grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
       {station && phase === 'day_discussion' && <CallSplash />}
 
       <div className="space-y-5 lg:col-span-7">
-        <Card variant="glass">
+        <Card variant="glass" padding="lg">
           <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3">
             <div className="min-w-0 flex-1">
-              <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-accent"><Eye size={14} /> You are watching</p>
-              <h2 className="font-display text-2xl text-ink">{title}</h2>
-              <p className="mt-1 text-sm text-ink-muted">{line}</p>
-              {seen.subject && <p className="mt-1 text-sm text-ink">The topic: <strong>{seen.subject}</strong></p>}
+              <p className="mb-1.5 flex items-center gap-2 font-bold text-accent"><Eye size={20} strokeWidth={2.5} /> You are watching</p>
+              <h2 className="font-display text-display-sm text-ink poster sm:text-display">{title}</h2>
+              <p className="mt-2.5 text-lg leading-snug text-ink-muted">{line}</p>
+              {seen.subject && <p className="mt-1 text-lg text-ink">The topic: <strong>{seen.subject}</strong></p>}
             </div>
             {networkManager.canSkipAhead() && (
               <Button onClick={hurry} disabled={hurrying} variant="secondary">
-                <FastForward size={16} /> {hurrying ? 'Hurrying…' : 'Skip ahead'}
+                <FastForward size={20} strokeWidth={2.5} /> {hurrying ? 'Hurrying…' : 'Skip ahead'}
               </Button>
             )}
           </div>
 
-          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {board.map(p => (
               <Seat
                 key={p.id}
@@ -103,13 +104,13 @@ export default function WatchTable() {
 
         {station && phase !== 'role_assignment' && log.length > 0 && (
           <Card variant="glass" padding="none">
-            <h3 className="border-b border-edge/60 px-4 py-3 text-sm font-semibold text-ink">What really happened</h3>
-            <EventLog log={log} className="max-h-72 overflow-y-auto py-2" />
+            <h3 className="px-7 pb-2 pt-6 font-display text-xl text-ink">What really happened</h3>
+            <EventLog log={log} className="max-h-80 overflow-y-auto px-3 pb-5" />
           </Card>
         )}
       </div>
 
-      <WatchingChat className="h-[460px] lg:sticky lg:top-6 lg:col-span-5 lg:h-[600px]" />
+      <WatchingChat className="h-[520px] lg:sticky lg:top-4 lg:col-span-5 lg:h-[calc(100dvh-10.5rem)] lg:max-h-[780px] lg:min-h-[440px]" />
     </div>
   );
 }
@@ -118,7 +119,6 @@ function Seat({ player, seen, votes, doing, nameOf }: {
   player: Player; seen: Observation; votes: number; doing: string; nameOf: (id: string) => string;
 }) {
   const gameMode = useGameStore(state => state.gameMode);
-  const suits = useSuits();
   const [open, setOpen] = useState(false);
   const { id, isAlive } = player;
   const notes = seen.notes[id] ?? [];
@@ -126,36 +126,29 @@ function Seat({ player, seen, votes, doing, nameOf }: {
   const doubt = gameMode === 'deadlock' && isAlive ? seen.station.bots.suspect(id) : null;
 
   return (
-    <li className={clsx('relative rounded-xl border p-3', isAlive ? 'border-edge/60 bg-base/50' : 'border-edge/40 bg-base/30')}>
+    <li className={clsx('relative rounded-3xl p-3.5', isAlive ? 'bg-surface solid-shadow-sm' : 'bg-pit/30')}>
       <div className={clsx('flex items-center gap-3', !isAlive && 'opacity-60')}>
-        {gameMode === 'deadlock' ? (
-          <span className="grid w-10 shrink-0 place-items-center">
-            <CrewPortrait suit={suits[id] ?? 0} size={isAlive ? 50 : 22} pose={isAlive ? 'standing' : 'body'} />
-          </span>
-        ) : (
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-edge/60 bg-surface font-bold text-ink-muted">
-            {player.name.replace(/^Bot_/, '').charAt(0).toUpperCase()}
-          </span>
-        )}
+        <span className="relative shrink-0">
+          <Avatar player={player} dead={!isAlive} className="h-14 w-14 rounded-2xl" />
+          {seen.roles[id] && <RoleChip role={seen.roles[id]} className="absolute -bottom-1.5 -right-2 h-8 w-8 rounded-lg ring-[3px] ring-surface" />}
+        </span>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5">
-            <span className={clsx('truncate text-sm font-semibold text-ink', !isAlive && 'line-through')}>{player.name}</span>
-            {player.isBot && <Bot size={13} className="shrink-0 text-ink-muted" aria-label="Bot" />}
+            <span className={clsx('truncate font-bold text-ink', !isAlive && 'line-through')}>{player.name}</span>
+            {player.isBot && <Bot size={16} strokeWidth={2.5} className="shrink-0 text-ink-muted" aria-label="Bot" />}
           </p>
-          <p className={clsx('text-xs font-semibold capitalize', TONE_TEXT[toneOf(gameMode, seen.roles[id])])}>
+          <p className={clsx('text-sm font-bold capitalize', TONE_TEXT[toneOf(gameMode, seen.roles[id])])}>
             {seen.roleNames[id]}
             {seen.holding[id] && <span className="normal-case text-ink">: {seen.holding[id]}</span>}
           </p>
         </div>
         {votes > 0 && (
-          <span className="grid h-7 min-w-[1.75rem] shrink-0 place-items-center rounded-full bg-accent px-2 text-xs font-bold text-black" aria-label={`${votes} votes against`}>
-            {votes}
-          </span>
+          <Votes count={votes} className="shrink-0" />
         )}
       </div>
 
       {(doing || doubt) && (
-        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+        <p className="mt-2.5 text-sm leading-snug text-ink-muted">
           {doing && <span className={clsx(isAlive && !/^(Listening|Nothing yet|Still deciding)$/.test(doing) && 'text-ink')}>{doing}</span>}
           {doubt && (
             <span className="text-warning">
@@ -171,13 +164,13 @@ function Seat({ player, seen, votes, doing, nameOf }: {
             type="button"
             onClick={() => setOpen(o => !o)}
             aria-expanded={open}
-            className="mt-1 flex min-h-[32px] items-center gap-1 text-xs font-semibold text-ink-muted hover:text-ink"
+            className="mt-1 flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-ink-muted hover:text-ink"
           >
-            <ChevronDown size={13} className={clsx('transition-transform', open && 'rotate-180')} />
+            <ChevronDown size={17} strokeWidth={3} className={clsx('transition-transform', open && 'rotate-180')} />
             What they know ({notes.length})
           </button>
           {open && (
-            <ul className="mt-1 max-h-44 list-disc space-y-1 overflow-y-auto pl-4 text-xs leading-relaxed text-ink-muted">
+            <ul className="mt-1 max-h-44 list-disc space-y-1 overflow-y-auto pl-5 text-sm leading-snug text-ink-muted">
               {[...notes].reverse().map((n, i) => <li key={i}>{n}</li>)}
             </ul>
           )}

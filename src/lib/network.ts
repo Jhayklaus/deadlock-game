@@ -3,6 +3,7 @@ import { isWatching, useGameStore } from './store';
 import { NetworkMessage, Player, PlayerId, GamePhase, GameModeId, HostPrivateState, ModeRoleId, GameSettings, Role, NightActionType, ClassicWinner, Verdict } from './types';
 import { isTownRole, isMafiaRole } from './types';
 import { distributeRoles } from './gameLogic';
+import { FACES, freeFace, savedFace, saveFace, takenFaces } from './faces';
 import { generateBotName, getBotNightAction, getBotDayVote, getBotChat } from './bots';
 import { soundManager } from './sound';
 import { getMode } from '../modes/registry';
@@ -1050,6 +1051,7 @@ class NetworkManager {
             isHost: true,
             isOnline: true,
             isAlive: true,
+            face: freeFace({}, savedFace()),
         });
         // The room code is this id for the room's whole life, even if the
         // host changes later.
@@ -1092,6 +1094,21 @@ class NetworkManager {
       return this.roomId ?? useGameStore.getState().roomCode ?? useGameStore.getState().hostId;
   }
 
+  /** Puts on another face. Ignored if somebody else is wearing it. */
+  pickFace(face: number) {
+      const store = useGameStore.getState();
+      saveFace(face);
+      if (store.myId === store.hostId) this.grantFace(store.myId, face);
+      else if (store.hostId) this.sendMessage(store.hostId, { type: 'PICK_FACE', senderId: store.myId, payload: { face } });
+  }
+
+  private grantFace(playerId: PlayerId, face: number) {
+      const store = useGameStore.getState();
+      if (!store.players[playerId] || !FACES[face] || takenFaces(store.players, playerId).has(face)) return;
+      store.updatePlayer(playerId, { face });
+      this.broadcastPlayerUpdate();
+  }
+
   /**
    * The host takes a seat at the table, or gives it up to watch.
    *
@@ -1105,12 +1122,15 @@ class NetworkManager {
       if (myId !== store.hostId || store.phase !== 'lobby' || watching === isWatching(store)) return;
 
       if (watching) {
-          store.setSpectator({ id: myId, name: players[myId]?.name ?? 'Host' });
+          store.setSpectator({ id: myId, name: players[myId]?.name ?? 'Host', face: players[myId]?.face });
           store.removePlayer(myId);
       } else {
           // Back at the head of the list, where the host has always been.
           store.setPlayers({
-              [myId]: { id: myId, name: spectator?.name ?? 'Host', isHost: true, isOnline: true, isAlive: true },
+              [myId]: {
+                  id: myId, name: spectator?.name ?? 'Host', isHost: true, isOnline: true, isAlive: true,
+                  face: freeFace(players, spectator?.face),
+              },
               ...players,
           });
           store.setSpectator(null);
@@ -1189,7 +1209,8 @@ class NetworkManager {
           isHost: false,
           isOnline: true,
           isAlive: true,
-          isBot: true
+          isBot: true,
+          face: freeFace(store.players),
       };
 
       store.addPlayer(newBot);
@@ -2669,6 +2690,7 @@ class NetworkManager {
                 isHost: false,
                 isOnline: true,
                 isAlive: !wasWatching || store.phase === 'lobby',
+                face: freeFace(store.players),
               };
               store.addPlayer(newPlayer);
           }
@@ -2691,6 +2713,16 @@ class NetworkManager {
         store.setPhase(message.payload.phase);
         store.setSettings(message.payload.settings);
         store.setGameMode(message.payload.gameMode ?? 'classic_mafia');
+        // The host dealt us a face. Ask for the one picked at the door instead.
+        {
+          const mine = message.payload.players[store.myId];
+          const wanted = savedFace();
+          if (mine && wanted !== null && mine.face !== wanted && message.payload.phase === 'lobby') this.pickFace(wanted);
+        }
+        break;
+
+      case 'PICK_FACE':
+        if (store.myId === store.hostId) this.grantFace(message.senderId, message.payload.face);
         break;
 
       case 'PLAYER_UPDATE':
@@ -2840,6 +2872,7 @@ class NetworkManager {
 
       case 'GAME_OVER':
           store.setGameOver(message.payload.winner, message.payload.roles);
+          store.setAlsoWon(message.payload.alsoWon ?? []);
           break;
       
       case 'CHAT_MESSAGE':

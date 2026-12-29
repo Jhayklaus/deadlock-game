@@ -13,6 +13,8 @@ import type { SabotageKind } from '../../../lib/types';
 import DeadChat from '../../DeadChat';
 import { StationScene } from './render/scene';
 import Hud from './Hud';
+import { Key } from '../../ui/Key';
+import Panel from './Panel';
 import StationMapView from './StationMapView';
 import StationTask from './StationTask';
 import TouchStick from './TouchStick';
@@ -291,8 +293,8 @@ function WalkingHint() {
   }, [show]);
   if (!show) return null;
   return (
-    <p className="pointer-events-none absolute bottom-8 left-1/2 z-10 -translate-x-1/2 rounded-xl border border-edge/70 bg-black/70 px-4 py-2.5 text-center text-sm text-ink">
-      Walk with <strong>W A S D</strong> or the <strong>arrow keys</strong>
+    <p className="pointer-events-none absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 animate-pop items-center gap-2 rounded-2xl bg-surface px-5 py-3 font-bold text-ink solid-shadow-sm">
+      Walk with <Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> or the arrow keys
     </p>
   );
 }
@@ -309,32 +311,22 @@ function EmergencyPanel({ onClose }: { onClose: () => void }) {
   const ready = !deadlock.emergencyUsed && !melting && wait === 0;
 
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Emergency button"
-        className="relative w-full max-w-xs rounded-2xl border border-edge/70 bg-elevated p-6 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-200"
-      >
+    <Panel label="Emergency button" title="Emergency meeting" onClose={onClose} closeLabel="Not now" className="max-w-sm">
+      <div className="pb-2 text-center">
         <button
           type="button"
           autoFocus
           disabled={!ready}
           onClick={() => { networkManager.sendDeadlockMeeting(null); onClose(); }}
           aria-label="Call an emergency meeting"
-          className="mx-auto grid h-32 w-32 place-items-center rounded-full border-8 border-amber-500 bg-red-600 text-white
-            shadow-[0_10px_0_#7f1d1d] transition-transform active:translate-y-2 active:shadow-none
-            disabled:border-slate-600 disabled:bg-slate-700 disabled:text-slate-400 disabled:shadow-none"
+          className="mx-auto grid h-40 w-40 place-items-center rounded-full bg-[#e5344a] text-white shadow-[inset_0_8px_0_#ff8f8f,0_14px_0_#6d0b1d,0_14px_0_10px_#ffc52e]
+            transition-transform duration-100 active:translate-y-2.5 active:shadow-[inset_0_4px_0_#ff8f8f,0_4px_0_#6d0b1d,0_4px_0_10px_#ffc52e]
+            disabled:bg-elevated disabled:text-ink-muted disabled:shadow-[0_6px_0_rgb(var(--pit))]"
         >
-          <Siren size={44} />
+          <Siren size={64} strokeWidth={2.5} />
         </button>
-        <h3 className="mb-1.5 mt-7 font-heading text-lg font-semibold text-ink">Emergency meeting</h3>
-        <p className="mb-4 text-sm leading-relaxed text-ink-muted">{reason}</p>
-        <button type="button" onClick={onClose} className="min-h-[44px] rounded-lg px-5 text-sm font-semibold text-ink-muted hover:text-ink">
-          Not now
-        </button>
+        <p className="mt-10 leading-snug text-ink-muted">{reason}</p>
       </div>
-    </div>
+    </Panel>
   );
 }

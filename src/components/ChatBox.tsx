@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { parseMentions, mentionQueryAt, matchRoster, applyMention } from '../lib/mentions';
 import { useGameStore } from '../lib/store';
 import { networkManager } from '../lib/network';
+import { Avatar } from './art';
 import { clsx } from 'clsx';
 import { Send, Lock, Ghost, MessageSquare, Mic, Eye } from 'lucide-react';
 
@@ -32,37 +33,31 @@ interface ChatBoxProps {
  */
 const CHANNELS = {
   global: {
-    title: 'Town Discussion',
+    title: 'Table talk',
     icon: MessageSquare,
     tag: null as string | null,
-    header: 'bg-base/40 border-edge/50',
-    accent: 'text-ink-muted',
-    mine: 'bg-accent text-base',
-    theirs: 'bg-surface text-ink border border-edge/50',
-    placeholder: 'Type a message…',
-    send: 'bg-accent text-base hover:brightness-110',
+    mine: 'bg-accent text-print',
+    theirs: 'bg-surface text-ink',
+    placeholder: 'Say something',
+    send: 'key text-print',
   },
   mafia: {
-    title: 'Mafia Channel',
+    title: 'Mafia only',
     icon: Lock,
     tag: 'Secret',
-    header: 'bg-danger/10 border-danger/30',
-    accent: 'text-danger',
-    mine: 'bg-danger text-white',
-    theirs: 'bg-danger/10 text-ink border border-danger/25',
-    placeholder: 'Whisper to your partners…',
-    send: 'bg-danger text-white hover:brightness-110',
+    mine: 'bg-[#d3243c] text-white',
+    theirs: 'bg-surface text-ink',
+    placeholder: 'Whisper to your partners',
+    send: 'key key-danger text-white',
   },
   dead: {
-    title: 'Dead Chat',
+    title: 'The dead',
     icon: Ghost,
-    tag: 'Spirits',
-    header: '',
-    accent: 'text-violet-300',
-    mine: ' text-white',
-    theirs: ' text-ink border',
-    placeholder: 'Speak from beyond…',
-    send: ' text-white hover:brightness-110',
+    tag: null as string | null,
+    mine: 'bg-[#c9b6ff] text-print',
+    theirs: 'bg-surface text-ink',
+    placeholder: 'Speak from beyond',
+    send: 'key [--key:201_182_255] text-print',
   },
 } as const;
 
@@ -156,52 +151,30 @@ export default function ChatBox({
     .map(([id]) => players[id].name);
 
   return (
-    <div
-      className={clsx(
-        'flex flex-col h-[400px] w-full max-w-md rounded-2xl overflow-hidden',
-        'bg-elevated/70 backdrop-blur-xl border border-edge/60 edge-light shadow-lg',
-        className
-      )}
-    >
-      <header className={clsx('px-4 py-3 border-b flex justify-between items-center shrink-0', cfg.header)}>
-        <h3 className={clsx('text-xs font-semibold uppercase tracking-[0.16em] flex items-center gap-2', cfg.accent)}>
-          <Icon size={14} />
+    <div className={clsx('flex h-[400px] w-full max-w-md flex-col overflow-hidden rounded-[32px] bg-elevated inset-tray', className)}>
+      <header className="flex shrink-0 items-center justify-between gap-3 px-5 pb-3 pt-5">
+        <h3 className="flex items-center gap-2.5 font-display text-lg text-ink">
+          <Icon size={20} strokeWidth={2.5} className="shrink-0 text-ink-muted" />
           {title ?? cfg.title}
         </h3>
         {readOnly ? (
-          <span className="flex items-center gap-1 rounded-full border border-edge/60 bg-base/60
-            px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            <Eye size={10} /> Watching
-          </span>
+          <span className="flex items-center gap-1.5 rounded-full bg-pit/40 px-3 py-1 text-sm font-bold text-ink"><Eye size={15} strokeWidth={2.5} /> Watching</span>
         ) : cfg.tag && (
-          <span className={clsx(
-            'text-[9px] px-2 py-0.5 rounded-full border font-semibold uppercase tracking-[0.14em]',
-            channel === 'mafia'
-              ? 'bg-danger/15 text-danger border-danger/30'
-              : 'bg-violet-500/15 text-violet-300 border-violet-500/30'
-          )}>
-            {cfg.tag}
-          </span>
+          <span className="rounded-full bg-[#d3243c] px-3 py-1 text-sm font-bold text-white">{cfg.tag}</span>
         )}
       </header>
 
-      <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3 bg-base/30">
-        {messages.length === 0 && (
-          <p className="m-auto text-xs text-ink-muted/70">Nothing said yet.</p>
-        )}
+      <div ref={listRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 pt-1">
+        {messages.length === 0 && <p className="m-auto text-ink-muted">Nobody has said anything yet.</p>}
 
-        {messages.map(msg => {
+        {messages.map((msg, i) => {
           const isMe = msg.senderId === myId;
 
           if (msg.isSystem) {
             return (
-              <div key={msg.id} className="flex items-center gap-3 my-0.5">
-                <div className="h-px flex-1 bg-edge/50" />
-                <span className="text-[10px] uppercase tracking-[0.14em] text-ink-muted text-center max-w-[70%]">
-                  {msg.content}
-                </span>
-                <div className="h-px flex-1 bg-edge/50" />
-              </div>
+              <p key={msg.id} className="mx-auto my-1 max-w-[88%] rounded-2xl bg-pit/35 px-4 py-2 text-center text-sm font-bold leading-snug text-ink-muted">
+                {msg.content}
+              </p>
             );
           }
 
@@ -209,85 +182,72 @@ export default function ChatBox({
             const senderName = isMe ? 'You' : players[msg.senderId]?.name || 'Unknown';
             const recipientName = msg.recipientId === myId ? 'you' : players[msg.recipientId]?.name || 'Unknown';
             return (
-              <div key={msg.id} className="self-center max-w-[92%]">
-                <div className="rounded-xl px-3.5 py-2 bg-base/60 border border-edge/50 text-xs text-ink-muted flex items-start gap-2">
-                  <Mic size={12} className="mt-0.5 shrink-0" />
-                  <span>
-                    <span className="font-semibold text-ink">{senderName}</span> whispered to{' '}
-                    <span className="font-semibold text-ink">{recipientName}</span>:{' '}
-                    <span className="text-ink italic">&ldquo;{msg.content}&rdquo;</span>
-                  </span>
-                </div>
-              </div>
+              <p key={msg.id} className="mx-auto flex max-w-[92%] items-start gap-2 rounded-2xl border-2 border-dashed border-ink/25 px-4 py-2.5 text-ink">
+                <Mic size={17} strokeWidth={2.5} className="mt-1 shrink-0 text-ink-muted" />
+                <span className="min-w-0 break-words leading-snug">
+                  <strong>{senderName}</strong> whispered to <strong>{recipientName}</strong>: {msg.content}
+                </span>
+              </p>
             );
           }
 
+          const sender = players[msg.senderId];
+          const before = messages[i - 1];
+          // A run of messages from one person carries their face once.
+          const run = before && before.senderId === msg.senderId && !before.isSystem && !before.recipientId;
           return (
-            <div
-              key={msg.id}
-              className={clsx(
-                'flex flex-col max-w-[85%] animate-in fade-in slide-in-from-bottom-1 duration-200',
-                isMe ? 'self-end items-end' : 'self-start items-start'
+            <div key={msg.id} className={clsx('flex max-w-[88%] items-end gap-2.5 animate-in fade-in slide-in-from-bottom-1 duration-200', isMe ? 'self-end' : 'self-start', run && '-mt-1.5')}>
+              {!isMe && (
+                <span className="w-10 shrink-0 self-start">
+                  {!run && (sender
+                    ? <Avatar player={sender} dead={!sender.isAlive} className="h-10 w-10 rounded-xl" />
+                    : <span className="grid h-10 w-10 place-items-center rounded-xl bg-pit/40 font-display text-ink-muted">?</span>)}
+                </span>
               )}
-            >
-              <span className="text-[10px] text-ink-muted mb-1 px-1 font-semibold uppercase tracking-[0.12em]">
-                {isMe ? 'You' : msg.senderName}
-              </span>
-              <div
-                className={clsx(
-                  'px-3.5 py-2 rounded-2xl text-sm leading-relaxed break-words',
-                  isMe ? `${cfg.mine} rounded-br-sm` : `${cfg.theirs} rounded-bl-sm`,
-                  // Being named in a fast-moving discussion is easy to miss.
-                  tagsMe(msg.content) && !isMe && 'ring-1 ring-accent/60'
-                )}
-              >
-                {parseMentions(msg.content, players).map((part, i) =>
-                  part.kind === 'mention' ? (
-                    <span
-                      key={i}
-                      className={clsx(
-                        'font-semibold',
-                        part.playerId === myId ? 'text-accent underline decoration-dotted' : 'opacity-90 underline decoration-dotted'
-                      )}
-                    >
-                      {part.text}
-                    </span>
-                  ) : (
-                    <span key={i}>{part.text}</span>
-                  )
-                )}
+              <div className="min-w-0">
+                {!isMe && !run && <p className="mb-1 text-sm font-bold leading-none text-ink-muted">{msg.senderName}</p>}
+                <div
+                  className={clsx(
+                    'w-fit max-w-full break-words rounded-2xl px-4 py-2.5 leading-snug',
+                    isMe ? `${cfg.mine} ml-auto rounded-br-md` : `${cfg.theirs} rounded-tl-md`,
+                    // Being named in a fast-moving discussion is easy to miss.
+                    tagsMe(msg.content) && !isMe && 'ring-[3px] ring-accent'
+                  )}
+                >
+                  {parseMentions(msg.content, players).map((part, j) =>
+                    part.kind === 'mention'
+                      ? <span key={j} className="font-extrabold underline decoration-2 underline-offset-2">{part.text}</span>
+                      : <span key={j}>{part.text}</span>
+                  )}
+                </div>
               </div>
             </div>
           );
         })}
 
         {channel === 'global' && typing.length > 0 && (
-          <div className="flex items-center gap-2 text-[11px] text-ink-muted px-1">
+          <div className="flex items-center gap-2.5 px-1 text-sm text-ink-muted">
             <span className="flex gap-1">
-              <span className="w-1 h-1 rounded-full bg-ink-muted animate-bounce [animation-delay:-0.3s]" />
-              <span className="w-1 h-1 rounded-full bg-ink-muted animate-bounce [animation-delay:-0.15s]" />
-              <span className="w-1 h-1 rounded-full bg-ink-muted animate-bounce" />
+              {[0, 1, 2].map(i => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-muted" style={{ animationDelay: `${i * 130}ms` }} />)}
             </span>
-            {typing.length === 1 ? `${typing[0]} is typing…` : `${typing.length} people are typing…`}
+            {typing.length === 1 ? `${typing[0]} is typing` : `${typing.length} people are typing`}
           </div>
         )}
       </div>
 
       {readOnly ? (
-        <div className="shrink-0 border-t border-edge/50 bg-elevated/60 px-4 py-3">
-          <p className="flex items-center justify-center gap-2 text-center text-[11px] leading-relaxed text-ink-muted">
-            <Eye size={12} className="shrink-0" />
+        <div className="shrink-0 bg-pit/30 px-5 py-4">
+          <p className="text-center text-sm leading-snug text-ink-muted">
             {readOnlyNote ?? 'You can read this channel, but not write to it.'}
           </p>
         </div>
       ) : (
-      <form onSubmit={handleSubmit} className="relative p-3 border-t border-edge/50 flex gap-2 shrink-0 bg-elevated/60">
+      <form onSubmit={handleSubmit} className="relative flex shrink-0 gap-2.5 p-4 pt-1">
         {suggestions.length > 0 && (
           <ul
             role="listbox"
             aria-label="Mention a player"
-            className="absolute bottom-full left-3 right-3 mb-2 overflow-hidden rounded-xl border
-              border-edge/60 bg-elevated shadow-xl"
+            className="absolute bottom-full left-4 right-4 mb-2 overflow-hidden rounded-2xl bg-paper text-print solid-shadow-sm"
           >
             {suggestions.map((p, i) => (
               <li key={p.id}>
@@ -298,12 +258,13 @@ export default function ChatBox({
                   // The input must keep focus, or the caret position is lost.
                   onMouseDown={e => { e.preventDefault(); choose(p.name); }}
                   className={clsx(
-                    'flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors',
-                    i === suggestIndex ? 'bg-surface text-ink' : 'text-ink-muted hover:bg-surface/60'
+                    'flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-left',
+                    i === suggestIndex ? 'bg-print/10' : 'hover:bg-print/5'
                   )}
                 >
-                  <span className="font-semibold">@{p.name}</span>
-                  {!p.isAlive && <span className="text-[10px] uppercase tracking-wider">dead</span>}
+                  <Avatar player={p} dead={!p.isAlive} className="h-9 w-9 rounded-xl" />
+                  <span className="font-extrabold">@{p.name}</span>
+                  {!p.isAlive && <span className="text-sm text-print/60">dead</span>}
                 </button>
               </li>
             ))}
@@ -333,21 +294,19 @@ export default function ChatBox({
           placeholder={cfg.placeholder}
           aria-label={`Message ${cfg.title}`}
           autoComplete="off"
-          className="flex-1 rounded-xl px-3.5 py-2.5 text-sm bg-base/60 border border-edge/60 text-ink
-            placeholder:text-ink-muted/60 transition-all
-            focus:outline-none focus:ring-2 focus:ring-accent/35 focus:border-accent/60"
+          className="h-12 min-w-0 flex-1 rounded-2xl bg-paper px-4 text-lg font-medium text-print placeholder:text-print/45"
         />
         <button
           type="submit"
           disabled={!input.trim()}
           aria-label="Send"
           className={clsx(
-            'w-10 h-10 shrink-0 grid place-items-center rounded-xl transition-all active:scale-95',
-            'disabled:opacity-40 disabled:cursor-not-allowed disabled:saturate-50',
+            'grid h-12 w-12 shrink-0 place-items-center rounded-2xl',
+            'disabled:cursor-not-allowed disabled:opacity-45 disabled:saturate-50',
             cfg.send
           )}
         >
-          <Send size={16} />
+          <Send size={20} strokeWidth={2.5} />
         </button>
       </form>
       )}

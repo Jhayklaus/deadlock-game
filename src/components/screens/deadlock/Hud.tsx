@@ -2,35 +2,35 @@ import { useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import {
   Hand, Megaphone, Crosshair, Radar, Map as MapIcon, MessageSquare, Lightbulb, DoorClosed,
-  Radiation, ChevronDown, ChevronLeft, ChevronRight, Check, Fan, Siren, WifiOff, Wrench, ShieldPlus,
+  Radiation, ChevronDown, ChevronLeft, ChevronRight, Fan, Siren, WifiOff, Wrench, ShieldPlus,
   LocateFixed, Bed, Drumstick, VenetianMask, Brush, Info,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { stationWorld } from '../../../lib/station/world';
 import type { Hud as HudFacts } from '../../../lib/station/world';
-import { getConsole, getStationRoom } from '../../../data/stationMaps';
+import { getStationRoom } from '../../../data/stationMaps';
 import type { StationAbility, StationRole } from '../../../data/stationRoles';
 import type { DeadlockView } from '../../../lib/types';
 import SoundToggle from '../../SoundToggle';
 import ConnectionBadge from '../../ConnectionBadge';
 import ExitButton from '../../ExitButton';
 import { HowToPlayButton } from '../../ModeGuide';
+import { Prop } from '../../art';
+import { RoleChip } from '../../game/RoleCards';
+import { Key } from '../../ui/Key';
+import { TaskLines } from './Meeting';
 import { useNow } from './useNow';
 import type { StationAction } from './useStationControls';
 
-const PLATE = 'rounded-xl border border-edge/70 bg-elevated/85 shadow-lg backdrop-blur-sm';
+const PLATE = 'rounded-2xl bg-surface solid-shadow-sm';
+/** Something you need to know, right now. */
+const PILL = 'flex items-center gap-2.5 rounded-2xl px-4 py-2.5 font-bold leading-snug text-print solid-shadow-sm';
 
 const ABILITY_ICONS: Record<StationAbility['id'], LucideIcon> = {
   scan: Radar, override: Wrench, shield: ShieldPlus, tag: LocateFixed,
   playdead: Bed, eat: Drumstick, disguise: VenetianMask, clean: Brush,
 };
-
-const SIDE_STYLES = {
-  crew: 'border-accent/40 bg-elevated/85 text-accent-soft',
-  neutral: 'border-fuchsia-300/50 bg-fuchsia-950/80 text-fuchsia-200',
-  impostor: 'border-danger/50 bg-red-950/80 text-red-300',
-} as const;
 
 /** How long something only you were told stays on screen. */
 const NOTE_MS = 6500;
@@ -67,11 +67,11 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 [&_button]:pointer-events-auto">
       {/* Top left: how the station is doing, and what you have to do. */}
-      <div className="absolute left-2 top-2 w-[min(15.5rem,52vw)] space-y-2 sm:left-4 sm:top-4">
-        <div className={clsx(PLATE, 'px-3 py-2')}>
-          <div className="mb-1 flex justify-between text-[11px] text-ink-muted">
+      <div className="absolute left-2 top-2 w-[min(17rem,52vw)] space-y-2.5 sm:left-4 sm:top-4">
+        <div className={clsx(PLATE, 'px-3.5 pb-3 pt-2')}>
+          <div className="mb-1.5 flex items-baseline justify-between text-sm font-bold text-ink">
             <span>Station repairs</span>
-            <span className="font-mono tabular-nums text-ink">{deadlock.tasksCompleted}/{deadlock.tasksTotal}</span>
+            <span className="font-display text-xs">{deadlock.tasksCompleted}/{deadlock.tasksTotal}</span>
           </div>
           <div
             role="progressbar"
@@ -79,7 +79,7 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
             aria-valuemin={0}
             aria-valuemax={deadlock.tasksTotal}
             aria-valuenow={deadlock.tasksCompleted}
-            className="h-2.5 overflow-hidden rounded-full border border-edge bg-base"
+            className="h-3.5 overflow-hidden rounded-full bg-pit/80"
           >
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-500"
@@ -92,36 +92,31 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
 
       {/* Top centre: where you are, and what is on fire. */}
       <div className="absolute inset-x-0 top-[7.5rem] flex flex-col items-center gap-2 px-2 sm:top-4">
-        <p className={clsx(PLATE, 'hidden px-3 py-1.5 text-sm font-semibold text-ink sm:block')}>
+        <p className={clsx(PLATE, 'hidden px-4 py-2 font-display text-sm text-ink sm:block')}>
           {hud.place ? hud.place.charAt(0).toUpperCase() + hud.place.slice(1) : 'Boarding…'}
         </p>
         {hud.adrift && (
-          <div role="status" className="flex items-center gap-2.5 rounded-xl border border-sky-300/50 bg-sky-950/90 px-3.5 py-2 text-sm text-sky-100">
-            <WifiOff size={16} className="shrink-0 animate-pulse" />
+          <div role="status" className={clsx(PILL, 'max-w-md bg-info')}>
+            <WifiOff size={20} strokeWidth={2.5} className="shrink-0 animate-pulse" />
             Lost touch with the host. If they don't come back, someone else takes over.
           </div>
         )}
         {sabotage && (
           <div
             role="alert"
-            className={clsx(
-              'flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-sm font-semibold shadow-lg backdrop-blur-sm',
-              sabotage.kind === 'reactor'
-                ? 'animate-pulse border-red-400 bg-red-950/90 text-red-100'
-                : 'border-amber-400/60 bg-amber-950/85 text-amber-100'
-            )}
+            className={clsx(PILL, sabotage.kind === 'reactor' ? 'animate-throb !bg-[#e5344a] !text-white' : 'bg-warning')}
           >
-            {sabotage.kind === 'lights' ? <Lightbulb size={17} /> : sabotage.kind === 'doors' ? <DoorClosed size={17} /> : <Radiation size={17} />}
+            {sabotage.kind === 'lights' ? <Lightbulb size={22} strokeWidth={2.5} /> : sabotage.kind === 'doors' ? <DoorClosed size={22} strokeWidth={2.5} /> : <Radiation size={22} strokeWidth={2.5} />}
             <span>
               {sabotage.kind === 'lights' ? 'Lights out. Reset the breakers in Engineering'
                 : sabotage.kind === 'doors' ? `${getStationRoom(sabotage.roomId)?.name ?? 'A room'} is sealed`
                 : 'Reactor meltdown. Get to the Reactor'}
             </span>
-            <span className="font-mono text-[1rem] tabular-nums">{secs(sabotage.endsAt)}s</span>
+            <span className="font-display text-lg leading-none">{secs(sabotage.endsAt)}s</span>
           </div>
         )}
         {!alive && (
-          <div className="flex items-center gap-2 rounded-xl border border-violet-400/40 bg-violet-950/80 px-3.5 py-2 text-center text-sm text-violet-100">
+          <div className={clsx(PILL, 'bg-paper text-center')}>
             <span>
               {myKilledBy ? <><strong>{myKilledBy}</strong> killed you. </> : 'You are dead. '}
               {impostor ? 'You can still sabotage.' : role.side === 'crew' ? 'You can still finish your tasks.' : 'You can watch how it ends.'}
@@ -129,27 +124,27 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
           </div>
         )}
         {scanning > 0 && (
-          <div className="flex items-center gap-2 rounded-xl border border-teal-300/50 bg-teal-950/80 px-3.5 py-2 text-sm text-teal-100">
-            <Radar size={16} className="animate-pulse" /> Tracking movement nearby
-            <span className="font-mono tabular-nums">{scanning}s</span>
+          <div className={clsx(PILL, 'bg-info')}>
+            <Radar size={20} strokeWidth={2.5} className="animate-pulse" /> Tracking movement nearby
+            <span className="font-display">{scanning}s</span>
           </div>
         )}
         {alive && deadlock.disguise && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-300/50 bg-red-950/85 px-3.5 py-2 text-sm text-red-100">
-            <VenetianMask size={16} /> <span>You look like <strong>{nameOf(deadlock.disguise)}</strong></span>
-            <span className="font-mono tabular-nums">{running}s</span>
+          <div className={clsx(PILL, 'bg-danger')}>
+            <VenetianMask size={20} strokeWidth={2.5} /> <span>You look like <strong>{nameOf(deadlock.disguise)}</strong></span>
+            <span className="font-display">{running}s</span>
           </div>
         )}
         {note && (
-          <div role="status" className="flex max-w-md items-center gap-2 rounded-xl border border-cyan-300/50 bg-cyan-950/90 px-3.5 py-2 text-center text-sm text-cyan-50 animate-in fade-in slide-in-from-top-2">
-            <Info size={16} className="shrink-0" /> {note}
+          <div role="status" className={clsx(PILL, 'max-w-md animate-pop bg-info')}>
+            <Info size={20} strokeWidth={2.5} className="shrink-0" /> {note}
           </div>
         )}
       </div>
 
       {/* Top right: menu. */}
       <div className="absolute right-2 top-2 flex flex-col items-end gap-2 sm:right-4 sm:top-4">
-        <div className={clsx(PLATE, 'flex items-center gap-1 p-1')}>
+        <div className="flex items-center gap-2">
           <ConnectionBadge />
           <SoundToggle />
           <HowToPlayButton modeId="deadlock" autoOpenInLobby={false} />
@@ -158,18 +153,18 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
         <button
           type="button"
           onClick={() => onAction('map')}
-          className={clsx(PLATE, 'flex min-h-[44px] items-center gap-2 px-3.5 text-sm font-semibold text-ink transition-colors hover:border-accent/60')}
+          className="flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-ink key key-surface"
         >
-          <MapIcon size={17} /> {impostor && touch ? 'Sabotage map' : 'Map'} {!touch && <Key>M</Key>}
+          <MapIcon size={20} strokeWidth={2.5} /> {impostor && touch ? 'Sabotage map' : 'Map'} {!touch && <Key>M</Key>}
         </button>
         {!alive && (
           <button
             type="button"
             onClick={() => onAction('chat')}
-            className={clsx(PLATE, 'relative flex min-h-[44px] items-center gap-2 px-3.5 text-sm font-semibold text-ink transition-colors hover:border-violet-300/60')}
+            className="relative flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 font-extrabold text-print key key-paper"
           >
-            <MessageSquare size={17} /> Ghost chat {!touch && <Key>T</Key>}
-            {unread && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-violet-400" aria-label="New messages" />}
+            <MessageSquare size={20} strokeWidth={2.5} /> Ghost chat {!touch && <Key>T</Key>}
+            {unread && <span className="absolute -right-1 -top-1 h-4 w-4 animate-pop rounded-full bg-danger" aria-label="New messages" />}
           </button>
         )}
       </div>
@@ -177,11 +172,11 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
       {/* Bottom left: who you are, and an impostor's tools for breaking things. */}
       <div className={clsx('absolute left-2 flex flex-col items-start gap-2 sm:left-4', touch ? 'bottom-36' : 'bottom-4')}>
         {impostor && !touch && (
-          <div className={clsx(PLATE, 'p-2')}>
-            <p className="mb-1.5 px-1 text-[11px] text-ink-muted">
+          <div className={clsx(PLATE, 'p-3')}>
+            <p className="mb-2 text-sm font-bold text-ink">
               Sabotage{breakIn > 0 ? ` in ${breakIn}s` : sabotage ? ' (one at a time)' : ''}
             </p>
-            <div className="flex gap-1.5">
+            <div className="flex gap-2 pb-1">
               {([
                 ['lights', Lightbulb, 'Lights', '1'],
                 ['doors', DoorClosed, 'Seal room', '2'],
@@ -192,10 +187,9 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
                   type="button"
                   disabled={breakIn > 0 || !!sabotage}
                   onClick={() => onAction(kind)}
-                  className="flex h-14 w-[4.6rem] flex-col items-center justify-center gap-1 rounded-lg border border-danger/40 bg-danger/10 text-[11px]
-                    font-semibold text-red-200 transition-colors hover:bg-danger/25 disabled:opacity-40"
+                  className="flex h-16 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-xs font-extrabold text-white key key-danger disabled:opacity-40 disabled:saturate-50"
                 >
-                  <span className="flex items-center gap-1.5"><Icon size={16} /> <Key>{key}</Key></span>
+                  <span className="flex items-center gap-1.5"><Icon size={19} strokeWidth={2.5} /> <Key>{key}</Key></span>
                   {label}
                 </button>
               ))}
@@ -203,37 +197,38 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
           </div>
         )}
         {alive && deadlock.tagged && (
-          <p className={clsx(PLATE, 'flex items-center gap-1.5 px-3 py-1.5 text-xs text-ink')}>
-            <LocateFixed size={14} className="text-accent" /> Following <strong>{nameOf(deadlock.tagged)}</strong>
+          <p className={clsx(PLATE, 'flex items-center gap-2 px-3.5 py-2 text-sm text-ink')}>
+            <LocateFixed size={18} strokeWidth={2.5} className="text-accent" /> Following <strong>{nameOf(deadlock.tagged)}</strong>
           </p>
         )}
         {alive && role.ability?.id === 'eat' && (
-          <p className={clsx(PLATE, 'flex items-center gap-1.5 px-3 py-1.5 text-xs text-ink')}>
-            <Drumstick size={14} className="text-fuchsia-300" /> Eaten {deadlock.eaten} of {deadlock.appetite}
+          <p className={clsx(PLATE, 'flex items-center gap-2 px-3.5 py-2 text-sm text-ink')}>
+            <Drumstick size={18} strokeWidth={2.5} className="text-info" /> Eaten {deadlock.eaten} of {deadlock.appetite}
           </p>
         )}
-        <p className={clsx('rounded-lg border px-3 py-1.5 text-xs font-bold uppercase tracking-wider', SIDE_STYLES[role.side])}>
+        <p className="flex items-center gap-2.5 rounded-2xl bg-paper p-1.5 pr-4 font-display text-sm text-print solid-shadow-sm">
+          {alive ? <RoleChip role={role.id} className="h-10 w-10 rounded-xl" /> : <Prop id="ghost" className="h-10 w-10" />}
           {alive ? role.name : impostor ? 'Dead impostor' : 'Ghost'}
         </p>
       </div>
 
       {/* Bottom centre: inside the vents. */}
       {vent && (
-        <div className={clsx(PLATE, 'absolute left-1/2 -translate-x-1/2 border-danger/50 p-2.5 text-center', touch ? 'bottom-44' : 'bottom-6')}>
-          <p className="mb-2 text-xs text-ink-muted">
+        <div className={clsx(PLATE, 'absolute left-1/2 -translate-x-1/2 p-4 text-center', touch ? 'bottom-44' : 'bottom-6')}>
+          <p className="mb-3 font-medium text-ink-muted">
             You are in the {getStationRoom(vent.roomId)?.name} vent.{air > 0 && <strong className="text-ink"> {air}s of air left.</strong>} Crawl to:
           </p>
-          <div className="flex justify-center gap-2">
+          <div className="flex justify-center gap-3 pb-1">
             {exits.map((v, i) => (
               <button
                 key={v.id}
                 type="button"
                 onClick={() => onAction(i === 0 ? 'vent-prev' : 'vent-next')}
-                className="flex min-h-[44px] items-center gap-1 rounded-lg border border-danger/50 bg-danger/15 px-3 text-sm font-semibold text-red-100 hover:bg-danger/30"
+                className="flex min-h-[48px] items-center gap-1.5 rounded-2xl px-4 font-extrabold text-white key key-danger"
               >
-                {i === 0 && <ChevronLeft size={16} />}
+                {i === 0 && <ChevronLeft size={20} strokeWidth={3} />}
                 {getStationRoom(v.roomId)?.name}
-                {i > 0 && <ChevronRight size={16} />}
+                {i > 0 && <ChevronRight size={20} strokeWidth={3} />}
               </button>
             ))}
           </div>
@@ -243,25 +238,25 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
       {/* Bottom right: what your hands can do. Laid out from the corner, so the
           two everybody uses never move whatever else a role adds. */}
       <div className={clsx(
-        'absolute bottom-3 right-3 flex w-[10.2rem] flex-row-reverse flex-wrap-reverse gap-2.5 sm:bottom-5 sm:right-5 sideways:w-[15.6rem]',
+        'absolute bottom-3 right-3 flex w-[11rem] flex-row-reverse flex-wrap-reverse gap-3 sm:bottom-5 sm:right-5 sideways:w-[16.9rem]',
         touch && 'bottom-6'
       )}>
         {(alive || role.side === 'crew') && (
           <Action
-            icon={hud.use?.kind === 'button' ? <Siren size={24} /> : <Hand size={24} />}
+            icon={hud.use?.kind === 'button' ? <Siren size={28} strokeWidth={2.5} /> : <Hand size={28} strokeWidth={2.5} />}
             label={hud.use ? (hud.use.kind === 'repair' ? 'Repair' : hud.use.kind === 'fake' ? 'Pretend' : 'Use') : 'Use'}
             hotkey="E" touch={touch} ready={!!hud.use} onClick={() => onAction('use')}
           />
         )}
         {alive && (
           <Action
-            icon={<Megaphone size={24} />} label="Report" hotkey="R" touch={touch} tone="danger"
+            icon={<Megaphone size={28} strokeWidth={2.5} />} label="Report" hotkey="R" touch={touch} tone="danger"
             ready={!!hud.reportId} onClick={() => onAction('report')}
           />
         )}
         {alive && role.canKill && (
           <Action
-            icon={<Crosshair size={24} />} hotkey="Q" touch={touch} tone="danger"
+            icon={<Crosshair size={28} strokeWidth={2.5} />} hotkey="Q" touch={touch} tone="danger"
             label={impostor ? 'Kill' : deadlock.abilityLeft === 0 ? 'Empty' : 'Shoot'}
             wait={deadlock.abilityLeft === 0 ? 0 : killIn}
             ready={!!hud.killId && killIn === 0 && deadlock.abilityLeft !== 0} onClick={() => onAction('kill')}
@@ -269,7 +264,7 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
         )}
         {alive && role.canVent && (
           <Action
-            icon={<Fan size={24} />} label={hud.vented ? 'Climb out' : 'Vent'} hotkey="V" touch={touch} tone={impostor ? 'danger' : 'accent'}
+            icon={<Fan size={28} strokeWidth={2.5} />} label={hud.vented ? 'Climb out' : 'Vent'} hotkey="V" touch={touch} tone={impostor ? 'danger' : 'accent'}
             wait={hud.vented ? 0 : ventIn} ready={!!hud.ventId && (hud.vented || ventIn === 0)} onClick={() => onAction('vent')}
           />
         )}
@@ -281,21 +276,13 @@ export default function Hud({ role, alive, touch, unread, onAction }: {
       {/* What the Use button would do, said where you are looking. */}
       {hud.use && !hud.vented && (
         <p className={clsx(
-          'absolute left-1/2 top-[58%] mt-6 -translate-x-1/2 whitespace-nowrap rounded-lg border bg-black/70 px-3 py-1.5 text-sm text-ink',
-          hud.use.kind === 'repair' ? 'border-red-400/70' : 'border-accent/50'
+          'absolute left-1/2 top-[58%] mt-6 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-2xl px-4 py-2 font-extrabold text-print solid-shadow-sm',
+          hud.use.kind === 'repair' ? 'bg-danger' : 'bg-accent'
         )}>
           {!touch && <Key>E</Key>} {hud.use.kind === 'fake' ? `Pretend to: ${hud.use.label.toLowerCase()}` : hud.use.label}
         </p>
       )}
     </div>
-  );
-}
-
-function Key({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd className="inline-grid h-5 min-w-[1.25rem] place-items-center rounded border border-white/30 bg-black/40 px-1 font-mono text-[11px] leading-none text-white/90">
-      {children}
-    </kbd>
   );
 }
 
@@ -316,18 +303,15 @@ function Action({ icon, label, hotkey, ready, wait = 0, tone = 'accent', touch, 
       onClick={onClick}
       aria-label={wait > 0 ? `${label}, ready in ${wait} seconds` : label}
       className={clsx(
-        'relative grid h-[4.75rem] w-[4.75rem] touch-manipulation select-none place-items-center content-center gap-1 rounded-2xl border-2 text-xs font-bold',
-        'transition-[transform,background-color,opacity] duration-150 active:scale-95',
+        'relative grid h-20 w-20 touch-manipulation select-none place-items-center content-center gap-1 rounded-3xl text-sm font-extrabold',
         ready
-          ? tone === 'danger'
-            ? 'border-red-300 bg-red-600 text-white shadow-[0_0_22px_rgba(239,68,68,0.45)]'
-            : 'border-emerald-200 bg-emerald-600 text-white shadow-[0_0_22px_rgba(16,185,129,0.4)]'
-          : 'border-edge bg-elevated/80 text-ink-muted opacity-70'
+          ? tone === 'danger' ? 'key key-danger text-white' : 'key text-print'
+          : 'bg-surface/90 text-ink-muted opacity-75 solid-shadow-sm'
       )}
     >
-      {wait > 0 ? <span className="font-mono text-2xl leading-6 tabular-nums">{wait}</span> : icon}
+      {wait > 0 ? <span className="font-display text-2xl leading-7">{wait}</span> : icon}
       {label}
-      {!touch && <span className="absolute -left-1.5 -top-1.5"><Key>{hotkey}</Key></span>}
+      {!touch && <span className="absolute -left-2 -top-2"><Key>{hotkey}</Key></span>}
     </button>
   );
 }
@@ -357,7 +341,7 @@ function AbilityButton({ role, ability, deadlock, hud, touch, secs, onClick }: {
     : ability.label;
   return (
     <Action
-      icon={<Icon size={24} />} label={label} hotkey="F" touch={touch}
+      icon={<Icon size={28} strokeWidth={2.5} />} label={label} hotkey="F" touch={touch}
       tone={role.side === 'impostor' ? 'danger' : 'accent'}
       wait={running || spent ? 0 : wait} ready={aimed && wait === 0 && !spent} onClick={onClick}
     />
@@ -375,29 +359,12 @@ function TaskList({ cover, startOpen }: { cover: boolean; startOpen: boolean }) 
         type="button"
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className="flex min-h-[40px] w-full items-center justify-between gap-2 px-3 text-left text-xs font-semibold text-ink"
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 text-left text-sm font-bold text-ink"
       >
         {cover ? 'Your cover story' : left === 0 ? 'All tasks done' : `Your tasks (${left} left)`}
-        <ChevronDown size={15} className={clsx('text-ink-muted transition-transform', open && 'rotate-180')} />
+        <ChevronDown size={18} strokeWidth={3} className={clsx('text-ink-muted transition-transform', open && 'rotate-180')} />
       </button>
-      {open && (
-        <ul className="space-y-1 px-3 pb-2.5">
-          {deadlock.myTasks.map(id => {
-            const c = getConsole(id);
-            const done = deadlock.myTasksDone.includes(id);
-            return (
-              <li key={id} className={clsx('flex items-start gap-1.5 text-xs leading-snug', done ? 'text-success' : 'text-ink/90')}>
-                <span className={clsx('mt-0.5 grid h-3 w-3 shrink-0 place-items-center rounded-sm border', done ? 'border-success' : 'border-yellow-400/70')}>
-                  {done && <Check size={9} />}
-                </span>
-                <span>
-                  <span className={done ? '' : 'text-yellow-300'}>{getStationRoom(c?.roomId)?.name}</span>: {c?.name}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {open && <TaskLines className="px-3.5 pb-3.5 text-sm" />}
     </div>
   );
 }

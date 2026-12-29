@@ -66,21 +66,16 @@ export function Timer({ className }: TimerProps) {
       role="timer"
       aria-live="off"
       className={clsx(
-        'px-4 py-2 rounded-full border backdrop-blur-xl flex items-center gap-2.5',
-        'transition-all duration-300 ease-out-expo',
-        urgent
-          ? 'bg-danger/15 text-ink border-danger/50 animate-pulse-glow'
-          : 'bg-elevated/70 text-ink border-edge/60',
+        'flex items-center gap-2.5 rounded-2xl px-5 py-2.5 solid-shadow-sm transition-colors duration-300',
+        urgent ? 'animate-throb bg-[#d3243c] text-white' : 'bg-paper text-print',
         className
       )}
     >
-      <Clock size={16} className={urgent ? 'text-danger' : 'text-ink-muted'} />
+      <Clock size={20} strokeWidth={3} />
       {/* `tabular` keeps the digits from jittering as the count ticks down. */}
-      <span className="text-lg font-semibold tabular leading-none">
+      <span className="font-display text-xl leading-none tabular">
         {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
       </span>
     </div>
   );
 }
-
-export default Timer;

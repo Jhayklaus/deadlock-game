@@ -124,7 +124,7 @@ export function DishPuzzle({ onDone }: PuzzleProps) {
       <input
         type="range" min={0} max={100} value={value} aria-label="Frequency"
         onChange={e => setValue(Number(e.target.value))}
-        className="h-11 w-full cursor-pointer accent-emerald-400"
+        className="my-3 w-full"
       />
       <Bar value={lock} />
       <Hint>Match your signal to the purple one, and hold it there.</Hint>
@@ -144,7 +144,7 @@ export function UploadPuzzle({ onDone }: PuzzleProps) {
   }, sent !== null);
   return (
     <div className="w-full space-y-4">
-      <Screen className="p-4 font-mono text-xs leading-6 text-violet-200">
+      <Screen className="p-4 text-sm font-medium leading-6 text-info">
         <p>station.log &rarr; relay</p>
         <p className="text-ink-muted">{sent === null ? 'waiting for operator' : `${Math.round(sent * 100)}% sent`}</p>
       </Screen>
@@ -224,11 +224,11 @@ export function SamplePuzzle({ onDone }: PuzzleProps) {
             disabled={!ready}
             aria-label={ready && i === bad ? `Sample ${i + 1}, contaminated` : `Sample ${i + 1}`}
             onClick={() => pick(i)}
-            className="relative h-28 w-11 overflow-hidden rounded-b-2xl rounded-t-md border-2 border-slate-300/50 bg-slate-100/10"
+            className="relative h-28 w-11 overflow-hidden rounded-b-2xl rounded-t-md border-[3px] border-ink/40 bg-ink/10"
           >
             <span className={clsx(
               'absolute inset-x-0 bottom-0 h-3/5 transition-colors duration-500',
-              ready && i === bad ? 'bg-red-500' : 'bg-sky-400'
+              ready && i === bad ? 'bg-[#f0525a]' : 'bg-info'
             )} />
           </button>
         ))}
@@ -264,10 +264,10 @@ export function FuelPuzzle({ onDone }: PuzzleProps) {
   return (
     <div className="flex w-full items-stretch gap-5">
       <div
-        className="relative h-44 w-24 shrink-0 overflow-hidden rounded-xl border-2 border-slate-400/50 bg-base/80"
+        className="relative h-44 w-24 shrink-0 overflow-hidden rounded-2xl bg-pit/75 inset-tray"
         data-level={Math.round(level * 100)}
       >
-        <div className="absolute inset-x-0 bottom-0 bg-orange-500/90" style={{ height: `${level * 100}%` }} />
+        <div className="absolute inset-x-0 bottom-0 bg-[#ff9a3d]" style={{ height: `${level * 100}%` }} />
         <div className="absolute inset-x-0 border-y-2 border-dashed border-success bg-success/15" style={{ bottom: '76%', height: '19%' }} />
       </div>
       <div className="flex flex-1 flex-col justify-between gap-3">
@@ -279,8 +279,8 @@ export function FuelPuzzle({ onDone }: PuzzleProps) {
 }
 
 const STOCK = [
-  { name: 'crates', icon: Package, tone: 'text-amber-400' },
-  { name: 'tanks', icon: Cylinder, tone: 'text-sky-400' },
+  { name: 'crates', icon: Package, tone: 'text-warning' },
+  { name: 'tanks', icon: Cylinder, tone: 'text-info' },
   { name: 'parts', icon: Box, tone: 'text-rose-400' },
 ] as const;
 
@@ -314,7 +314,7 @@ export function CountPuzzle({ onDone }: PuzzleProps) {
       <p className="text-center text-sm text-ink">How many <strong>{STOCK[asked].name}</strong> are there?</p>
       <div className="grid grid-cols-4 gap-2">
         {options.map(n => (
-          <BigButton key={n} onClick={() => pick(n)} className="px-0 font-mono text-lg">{n}</BigButton>
+          <BigButton key={n} onClick={() => pick(n)} className="!px-0 font-display text-lg">{n}</BigButton>
         ))}
       </div>
     </div>
@@ -335,13 +335,13 @@ export function ScanPuzzle({ onDone }: PuzzleProps) {
   return (
     <div className="w-full space-y-4">
       <Screen className="p-4">
-        <ul className="space-y-1.5 font-mono text-xs">
+        <ul className="space-y-2 text-sm font-medium">
           {READINGS.map((r, i) => {
             const read = progress > (i + 1) / (READINGS.length + 0.4);
             return (
               <li key={r} className="flex justify-between">
                 <span className="text-ink-muted">{r}</span>
-                <span className={read ? 'text-teal-300' : 'text-ink-muted/50'}>{read ? 'normal' : '···'}</span>
+                <span className={read ? 'text-accent' : 'text-ink-muted/50'}>{read ? 'normal' : '···'}</span>
               </li>
             );
           })}
@@ -380,13 +380,13 @@ export function CoolantPuzzle({ onDone }: PuzzleProps) {
   };
   return (
     <div className="w-full space-y-4" data-needle={Math.round(needle)} data-zone={zone}>
-      <div className={clsx('relative h-12 overflow-hidden rounded-xl border border-edge/70 bg-base/80', miss && 'animate-shake')}>
-        <div className="absolute inset-y-0 bg-success/40" style={{ left: `${zone}%`, width: '19%' }} />
-        <div className="absolute inset-y-0 w-1 -translate-x-1/2 bg-ink" style={{ left: `${needle}%` }} />
+      <div className={clsx('relative h-12 overflow-hidden rounded-2xl bg-pit/75 inset-tray', miss && 'animate-shake')}>
+        <div className="absolute inset-y-0 bg-success" style={{ left: `${zone}%`, width: '19%' }} />
+        <div className="absolute inset-y-0 w-2 -translate-x-1/2 rounded-full bg-paper" style={{ left: `${needle}%` }} />
       </div>
       <div className="flex justify-center gap-2" aria-label={`${hits} of 3 valves set`}>
         {[0, 1, 2].map(i => (
-          <span key={i} className={clsx('h-3 w-10 rounded-full', i < hits ? 'bg-success' : 'bg-surface')} />
+          <span key={i} className={clsx('h-3 w-10 rounded-full', i < hits ? 'bg-success' : 'bg-pit')} />
         ))}
       </div>
       <BigButton onClick={stop}>Shut the valve</BigButton>
@@ -475,17 +475,17 @@ export function ClockPuzzle({ onDone }: PuzzleProps) {
     if (next.h === target.h && next.m === target.m) done();
   };
   const two = (n: number) => String(n).padStart(2, '0');
-  const step = 'grid h-11 w-full place-items-center rounded-lg border border-edge/60 bg-surface/60 text-ink hover:border-accent/50 active:bg-accent/20';
+  const step = 'grid h-11 w-full place-items-center rounded-2xl key key-paper text-print';
   return (
     <div className="w-full space-y-4" data-target={`${target.h}:${target.m}`}>
       <p className="text-center text-sm text-ink-muted">
-        Set it to <strong className="font-mono text-lg text-accent">{two(target.h)}:{two(target.m)}</strong>
+        Set it to <strong className="font-display text-lg text-accent">{two(target.h)}:{two(target.m)}</strong>
       </p>
       <div className="mx-auto grid max-w-[220px] grid-cols-2 gap-3">
         <button type="button" className={step} aria-label="Hour up" onClick={() => set(time.h + 1, time.m)}>▲</button>
         <button type="button" className={step} aria-label="Minute up" onClick={() => set(time.h, time.m + 5)}>▲</button>
-        <span className="text-center font-mono text-4xl text-ink" aria-label="Hour">{two(time.h)}</span>
-        <span className="text-center font-mono text-4xl text-ink" aria-label="Minute">{two(time.m)}</span>
+        <span className="text-center font-display text-3xl text-ink" aria-label="Hour">{two(time.h)}</span>
+        <span className="text-center font-display text-3xl text-ink" aria-label="Minute">{two(time.m)}</span>
         <button type="button" className={step} aria-label="Hour down" onClick={() => set(time.h - 1, time.m)}>▼</button>
         <button type="button" className={step} aria-label="Minute down" onClick={() => set(time.h, time.m - 5)}>▼</button>
       </div>
@@ -519,7 +519,7 @@ export function WastePuzzle({ onDone }: PuzzleProps) {
           />
         ))}
         <div className={clsx(
-          'absolute inset-x-0 bottom-0 h-3 bg-gradient-to-r from-amber-500 to-amber-600 transition-transform duration-200',
+          'absolute inset-x-0 bottom-0 h-3 bg-warning transition-transform duration-200',
           open && 'translate-y-full'
         )} />
       </Screen>
@@ -552,13 +552,13 @@ export function BreakersPuzzle({ onDone }: PuzzleProps) {
             aria-checked={on}
             aria-label={`Breaker ${i + 1}`}
             onClick={() => flip(i)}
-            className="flex h-32 w-10 flex-col items-center gap-2 rounded-lg border border-edge/70 bg-base/80 p-1.5"
+            className="flex h-32 w-10 flex-col items-center gap-2 rounded-2xl bg-pit/75 p-1.5"
           >
-            <span className={clsx('h-2.5 w-2.5 rounded-full', on ? 'bg-yellow-300 shadow-[0_0_8px_#fde047]' : 'bg-red-900')} />
-            <span className="relative w-full flex-1 rounded bg-black/50">
+            <span className={clsx('h-2.5 w-2.5 rounded-full', on ? 'bg-warning' : 'bg-[#6d2030]')} />
+            <span className="relative w-full flex-1 rounded-lg bg-pit">
               <span className={clsx(
                 'absolute inset-x-1 h-9 rounded transition-all duration-150',
-                on ? 'top-1 bg-yellow-400' : 'bottom-1 bg-slate-500'
+                on ? 'top-1 bg-warning' : 'bottom-1 bg-ink-muted'
               )} />
             </span>
           </button>
@@ -593,8 +593,8 @@ export function StabilisePuzzle({ onDone }: PuzzleProps) {
             onPointerDown={() => press(i)}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') press(i); }}
             className={clsx(
-              'aspect-square touch-manipulation rounded-xl border-2',
-              i === hot ? 'border-red-300 bg-red-500 shadow-[0_0_20px_rgba(248,113,113,0.7)]' : 'border-edge/70 bg-base/80'
+              'aspect-square touch-manipulation rounded-2xl solid-shadow-sm',
+              i === hot ? 'bg-danger ring-4 ring-paper' : 'bg-elevated'
             )}
           />
         ))}

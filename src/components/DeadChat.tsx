@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { clsx } from 'clsx';
 import { Ghost, Eye } from 'lucide-react';
-import { useGameStore } from '../lib/store';
 import ChatBox from './ChatBox';
+import { segItem, segTray } from './ui/segments';
 
 type Tab = 'dead' | 'town';
 
@@ -21,66 +21,36 @@ type Tab = 'dead' | 'town';
 export default function DeadChat({ className }: { className?: string }) {
   const [tab, setTab] = useState<Tab>('dead');
 
-  // The Medium is alive and reads this channel, so they keep their own voice
-  // and have no business in a "you are dead" view.
-  const unreadHint = useGameStore(state => {
-    const last = [...state.messages].reverse().find(m => !m.channel || m.channel === 'global');
-    return last?.senderName ?? null;
-  });
-
   return (
     <div className={clsx('flex w-full max-w-md flex-col', className)}>
       <div
         role="tablist"
         aria-label="Chat channels"
-        className="mb-2 flex gap-1 rounded-xl border border-edge/60 bg-base/40 p-1"
+        className={clsx(segTray, 'mb-3')}
       >
-        <button
-          role="tab"
-          aria-selected={tab === 'dead'}
-          onClick={() => setTab('dead')}
-          className={clsx(
-            'flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3',
-            'text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors',
-            tab === 'dead'
-              ? 'bg-violet-500/15 text-violet-300'
-              : 'text-ink-muted hover:text-ink'
-          )}
-        >
-          <Ghost size={13} /> Spirits
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'town'}
-          onClick={() => setTab('town')}
-          className={clsx(
-            'flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3',
-            'text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors',
-            tab === 'town'
-              ? 'bg-surface text-ink'
-              : 'text-ink-muted hover:text-ink'
-          )}
-        >
-          <Eye size={13} /> The Living
-        </button>
+        {([['dead', 'The dead', Ghost], ['town', 'The living', Eye]] as const).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={segItem(tab === id, 'flex-1')}
+          >
+            <Icon size={18} strokeWidth={2.5} /> {label}
+          </button>
+        ))}
       </div>
 
       {tab === 'dead' ? (
-        <ChatBox channel="dead" className="max-w-none flex-1" />
+        <ChatBox channel="dead" className="min-h-0 max-w-none flex-1" />
       ) : (
         <ChatBox
           channel="global"
-          title="The Living"
+          title="The living"
           readOnly
           readOnlyNote="The living cannot hear you. Talk to the other ghosts instead."
-          className="max-w-none flex-1"
+          className="min-h-0 max-w-none flex-1"
         />
-      )}
-
-      {tab === 'dead' && unreadHint && (
-        <p className="mt-2 px-1 text-center text-[10px] text-ink-muted/70">
-          The living are still talking — check “The Living”.
-        </p>
       )}
     </div>
   );

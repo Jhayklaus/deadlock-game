@@ -1,19 +1,15 @@
 import { clsx } from 'clsx';
 import { useGameStore } from '../lib/store';
-import { RoleIcon, roleDescriptions, roleThemes } from './RoleCard';
 import { isMafiaRole } from '../lib/types';
+import { roleDescriptions } from '../data/roleText';
+import { roleLook } from '../data/roleLook';
+import { RoleChip, TONE_INK } from './game/RoleCards';
 
 /**
  * A reminder of your own role, for the night screens.
  *
- * Your role was shown once, on the reveal card at the start of the game, and
- * after that only players who happened to have a night action saw it again.
- * Everyone else — and the dead, and the Medium — had nothing to check against,
- * which is a poor trade for a game where forgetting is costly and nobody can
- * safely ask.
- *
- * Shows the role and what it does. Mafia partners appear here too, since that
- * is private information the player already holds.
+ * Forgetting is costly in this game and nobody can safely ask, so the card you
+ * were dealt stays where you can see it, partners included.
  */
 export default function MyRoleBanner({ className }: { className?: string }) {
   const { myRole, mafiaPartners, players, myId } = useGameStore(state => ({
@@ -22,46 +18,22 @@ export default function MyRoleBanner({ className }: { className?: string }) {
     players: state.players,
     myId: state.myId,
   }));
-
   if (!myRole) return null;
 
-  const theme = roleThemes[myRole];
+  const look = roleLook('classic_mafia', myRole);
   const partners = isMafiaRole(myRole)
     ? mafiaPartners.filter(id => id !== myId).map(id => players[id]?.name).filter(Boolean)
     : [];
 
   return (
-    <div
-      className={clsx(
-        'flex items-start gap-4 rounded-2xl border border-edge/60 bg-base/50 p-4 text-left',
-        className
-      )}
-    >
-      <div className="shrink-0 scale-[0.45] origin-top-left -mr-9 -mb-6">
-        <RoleIcon role={myRole} />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-muted">
-          You are
-        </p>
-        <p
-          className={clsx(
-            'text-lg font-bold capitalize leading-tight',
-            theme?.color ?? 'text-accent'
-          )}
-        >
-          {myRole.replace(/_/g, ' ')}
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-          {roleDescriptions[myRole]}
-        </p>
-
+    <div className={clsx('flex items-center gap-4 rounded-3xl bg-paper p-3 pr-5 text-left text-print solid-shadow-sm', className)}>
+      <RoleChip role={myRole} className="h-20 w-20 self-start rounded-2xl sm:h-24 sm:w-24" />
+      <div className="min-w-0 flex-1 py-1">
+        <p className="text-sm font-extrabold text-print/55">You are</p>
+        <p className={clsx('font-display text-xl leading-tight', TONE_INK[look.tone])}>{look.name}</p>
+        <p className="mt-1.5 leading-snug text-print/80">{roleDescriptions[myRole]}</p>
         {partners.length > 0 && (
-          <p className="mt-2 text-xs text-ink-muted">
-            <span className="font-semibold text-danger">With you:</span>{' '}
-            {partners.join(', ')}
-          </p>
+          <p className="mt-1.5 leading-snug"><strong>With you:</strong> {partners.join(', ')}</p>
         )}
       </div>
     </div>

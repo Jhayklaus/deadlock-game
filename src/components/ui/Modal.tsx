@@ -38,27 +38,27 @@ export const Modal = ({ isOpen, onClose, title, children, className }: ModalProp
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
+        className="absolute inset-0 bg-pit/80 animate-in fade-in duration-200"
         onClick={onClose}
       />
       <div
         role="dialog"
         aria-modal="true"
         className={clsx(
-          'relative w-full max-w-2xl bg-elevated border border-edge/70 rounded-2xl shadow-2xl',
-          'flex flex-col max-h-[90vh] edge-light',
+          'relative w-full max-w-2xl rounded-[28px] bg-base solid-shadow-lg',
+          'flex flex-col max-h-[90vh] overflow-hidden',
           'animate-in fade-in zoom-in-95 slide-in-from-bottom-2 duration-300',
           className
         )}
       >
-        <div className="flex items-center justify-between gap-4 p-4 border-b border-edge/50 shrink-0">
-          <div className="text-base font-heading font-semibold text-ink">{title}</div>
+        <div className="flex items-center justify-between gap-4 px-5 py-4 shrink-0">
+          <div className="font-display text-xl text-ink">{title}</div>
           <button
             onClick={onClose}
-            className="p-2 shrink-0 text-ink-muted hover:text-ink hover:bg-surface rounded-lg transition-colors"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl key key-surface text-ink"
             aria-label="Close"
           >
-            <X size={18} />
+            <X size={20} strokeWidth={3} />
           </button>
         </div>
         <div className="overflow-y-auto flex-1">{children}</div>

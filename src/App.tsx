@@ -21,7 +21,7 @@ const TABLE_PHASES: ReadonlyArray<GamePhase> = [
 function LoadingFallback() {
   return (
     <div className="flex items-center justify-center min-h-[300px]">
-      <div className="animate-spin h-8 w-8 border-4 border-edge border-t-white rounded-full" />
+      <img src="/art/badge.webp" alt="Loading" className="h-20 w-20 animate-bob rounded-3xl" />
     </div>
   );
 }

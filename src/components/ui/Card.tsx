@@ -13,16 +13,17 @@ export const Card = ({
   children,
   ...props
 }: CardProps) => {
-  const baseStyles = 'rounded-2xl transition-all duration-300 ease-out-expo';
+  const baseStyles = 'rounded-3xl';
 
   const variants = {
-    default: 'bg-elevated/80 border border-edge/60 shadow-lg edge-light',
-    glass: 'bg-elevated/50 backdrop-blur-xl border border-ink/10 shadow-xl edge-light',
+    // A piece standing on the table.
+    default: 'bg-surface solid-shadow-sm',
+    // The big tray most screens are laid out on.
+    glass: 'bg-elevated inset-tray !rounded-[32px]',
     interactive:
-      'bg-elevated/70 border border-edge/60 hover:border-accent/50 hover:bg-surface/60 ' +
-      'cursor-pointer hover:-translate-y-0.5 hover:shadow-accent active:scale-[0.99] edge-light',
-    outline: 'bg-transparent border border-dashed border-edge/70',
-    accent: 'bg-accent/[0.07] border border-accent/30 shadow-accent-sm',
+      'bg-surface solid-shadow-sm cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5',
+    outline: 'border-2 border-dashed border-ink/20',
+    accent: 'bg-paper text-print solid-shadow-sm',
   };
 
   const paddings = {
@@ -64,7 +65,7 @@ export const Card = ({
         baseStyles,
         variants[variant],
         paddings[padding],
-        clickable && 'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        clickable && '',
         className
       )}
       {...props}
@@ -76,15 +77,15 @@ export const Card = ({
 };
 
 export const CardHeader = ({ className, children }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={clsx('mb-4 border-b border-edge/40 pb-4', className)}>{children}</div>
+  <div className={clsx('mb-4 pb-1', className)}>{children}</div>
 );
 
 export const CardTitle = ({ className, children }: React.HTMLAttributes<HTMLHeadingElement>) => (
-  <h3 className={clsx('text-base font-heading font-semibold tracking-tight text-ink', className)}>
+  <h3 className={clsx('text-lg font-bold text-ink', className)}>
     {children}
   </h3>
 );
 
 export const CardContent = ({ className, children }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={clsx('text-ink-muted text-sm leading-relaxed', className)}>{children}</div>
+  <div className={clsx('text-ink-muted leading-relaxed', className)}>{children}</div>
 );

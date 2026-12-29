@@ -4,7 +4,7 @@ import { Siren } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
-import { stationScore } from '../../../lib/station/score';
+import { score } from '../../../lib/score';
 import { stationWorld } from '../../../lib/station/world';
 import type { Hud as HudFacts } from '../../../lib/station/world';
 import { getConsole } from '../../../data/stationMaps';
@@ -72,7 +72,7 @@ export default function Station() {
       setPanel(null);
       setDied(true);
       soundManager.playKillSound();
-      stationScore.sting('death');
+      score.sting('death');
     }
     wasAlive.current = alive;
   }, [alive]);

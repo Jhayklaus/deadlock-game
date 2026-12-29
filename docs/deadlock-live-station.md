@@ -61,7 +61,7 @@ it in `bots.ts`.
 
 ## Music
 
-Nothing here is a recording. `scripts/deadlock_score.py` builds every track from
+Nothing here is a recording. `scripts/music/deadlock.py` builds every track from
 sine waves and noise and writes them to `public/audio/deadlock/`; change a note
 and run it again. One tune runs through the lot.
 
@@ -75,7 +75,7 @@ and run it again. One tune runs through the lot.
 | Your role card, your death, an ejection | `reveal`, `death`, `eject` |
 | The end | `win`, `lose`, or `jester` if they fooled everybody |
 
-`src/lib/station/score.ts` plays it and `src/hooks/useSoundtrack.ts` decides
+`src/lib/score.ts` plays it and `src/hooks/useSoundtrack.ts` decides
 which loop fits the moment. The files come to 3.8 MB, fetched once a Deadlock
 game starts, and never by somebody who is muted. The other modes still play the
 theme.

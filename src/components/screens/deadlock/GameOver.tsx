@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { isWatching, useGameStore } from '../../../lib/store';
-import { stationScore } from '../../../lib/station/score';
+import { score } from '../../../lib/score';
 import { networkManager } from '../../../lib/network';
 import { didIWin, roleWon, winVerb } from '../../../lib/winner';
 import { Ending } from '../../game/Ending';
@@ -21,7 +21,7 @@ export default function GameOver() {
   const iWon = didIWin(winner, roles, myId);
   const known = !!winner && !!roles;
   useEffect(() => {
-    if (known) stationScore.sting(winner === 'station_jester' ? 'jester' : iWon || watching ? 'win' : 'lose');
+    if (known) score.sting(winner === 'station_jester' ? 'jester' : iWon || watching ? 'win' : 'lose');
   }, [known]);
 
   return (

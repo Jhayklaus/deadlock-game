@@ -4,7 +4,7 @@ import { useGameStore } from '../../../lib/store';
 import { getConsole, getStationRoom } from '../../../data/stationMaps';
 import type { StationRole } from '../../../data/stationRoles';
 import { rolesInPlay, stationRole } from '../../../data/stationRoles';
-import { stationScore } from '../../../lib/station/score';
+import { score } from '../../../lib/score';
 import { Avatar } from '../../art';
 import { DealtCard } from '../../game/RoleCards';
 import { Key } from '../../ui/Key';
@@ -38,7 +38,7 @@ export default function RoleReveal() {
     chances: state.settings.deadlockRoles,
   }));
 
-  useEffect(() => stationScore.sting('reveal'), []);
+  useEffect(() => score.sting('reveal'), []);
 
   const role = stationRole(myModeRoleId);
   const mates = deadlock.teammates.filter(id => id !== myId && players[id]);

@@ -76,9 +76,9 @@ and run it again. One tune runs through the lot.
 | The end | `win`, `lose`, or `jester` if they fooled everybody |
 
 `src/lib/score.ts` plays it and `src/hooks/useSoundtrack.ts` decides
-which loop fits the moment. The files come to 3.8 MB, fetched once a Deadlock
-game starts, and never by somebody who is muted. The other modes still play the
-theme.
+which loop fits the moment, from the tables in `src/data/soundtracks.ts`. The
+files come to 3.8 MB, fetched once a Deadlock game starts, and never by somebody
+who is muted. The other games work the same way, each with its own music.
 
 If the length of a sabotage changes, `meltdown` has to change with it.
 

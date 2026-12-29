@@ -5,7 +5,7 @@
  * that into a top and a front, which is all the tilted view ever shows, and
  * each prop adds its own details on top of those.
  */
-import type { StationConsole, StationProp } from '../../../../data/stationMaps';
+import type { StationCamera, StationConsole, StationMonitor, StationProp } from '../../../../data/stationMaps';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -342,7 +342,209 @@ export function drawProp(ctx: Ctx, p: StationProp) {
       rr(ctx, x + w / 2 + 4, y - 9, w / 2 - 14, d - 18, 6, '#94649f');
       return;
     }
+    case 'planter': {
+      const trough = h > 60 ? 34 : h - 8;
+      box(ctx, x, y, w, d, trough, { top: '#2b1d13', front: '#7a5a3c' });
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let i = 1; i < 4; i++) ctx.fillRect(x + (w / 4) * i, y + d - trough + 3, 2, trough - 5);
+      // Rows of whatever is growing: tall maize, tomatoes, or something low.
+      const rows = h > 60 ? 2 : 1;
+      for (let r = 0; r < rows; r++) {
+        for (let i = 0; i < 9; i++) {
+          const px = x + 12 + i * ((w - 24) / 8) + (r % 2) * 5;
+          const py = y - trough + d * (rows === 2 ? 0.35 + r * 0.38 : 0.55);
+          const tall = (h > 60 ? h - trough + 8 : 20) * (0.86 + ((i * 7 + r * 3) % 5) * 0.05);
+          ctx.strokeStyle = '#2c7a3f'; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + ((i % 3) - 1) * 2, py - tall); ctx.stroke();
+          for (let k = 0; k < (h > 60 ? 5 : 3); k++) {
+            const ly = py - tall * (0.22 + k * (h > 60 ? 0.18 : 0.3));
+            for (const side of [-1, 1]) {
+              ctx.save();
+              ctx.translate(px, ly);
+              ctx.rotate(side * (0.5 + (k % 2) * 0.25));
+              ctx.fillStyle = ['#3fae5c', '#2f9150', '#58c777'][(i + k + r) % 3];
+              ctx.beginPath(); ctx.ellipse(side * 8, 0, 9, 3.4, 0, 0, 7); ctx.fill();
+              ctx.restore();
+            }
+          }
+          if (v === 1 && i % 2 === 0) { ctx.fillStyle = '#ef5b3f'; ctx.beginPath(); ctx.arc(px + 4, py - tall * 0.55, 4.2, 0, 7); ctx.fill(); }
+          if (v === 0 && i % 3 === 1) rr(ctx, px - 3, py - tall * 0.7, 6, 14, 3, '#f2c94c');
+          if (v === 2 && i % 2 === 1) { ctx.fillStyle = '#c084fc'; ctx.beginPath(); ctx.arc(px, py - tall, 4, 0, 7); ctx.fill(); }
+        }
+      }
+      return;
+    }
+    case 'telescope': {
+      drum(ctx, x, y, w, d, 26, { top: '#33424f', front: '#212c35', edge: 'rgba(125,211,252,0.6)' });
+      drum(ctx, x + w * 0.27, y + d * 0.25, w * 0.46, d * 0.46, 58, { top: '#4b5d6b', front: '#33424e' });
+      const by = y + d / 2 - 66;
+      ctx.save();
+      ctx.translate(cx - 6, by);
+      ctx.rotate(-0.62);
+      const tube = ctx.createLinearGradient(0, -20, 0, 20);
+      tube.addColorStop(0, '#eef3f6'); tube.addColorStop(0.55, '#b9c6cf'); tube.addColorStop(1, '#7f8f9a');
+      ctx.fillStyle = tube;
+      ctx.beginPath(); ctx.roundRect(-46, -15, 58, 30, 6); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(4, -20, 74, 40, 6); ctx.fill();
+      rr(ctx, 70, -21, 10, 42, 3, '#3b7fb0');
+      ctx.fillStyle = '#0b1a2c';
+      ctx.beginPath(); ctx.ellipse(79, 0, 6, 18, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(125,211,252,0.7)';
+      ctx.beginPath(); ctx.ellipse(79, -5, 3, 8, 0, 0, 7); ctx.fill();
+      rr(ctx, -58, -7, 14, 14, 3, '#24303a');
+      rr(ctx, -6, -23, 10, 46, 3, '#e08a3c');
+      ctx.restore();
+      return;
+    }
+    case 'rover': {
+      // Three fat wheels a side, the near ones in front
+      const wheel = (wx: number, wy: number) => {
+        ctx.fillStyle = '#12100e';
+        ctx.beginPath(); ctx.arc(wx, wy, 21, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#3a322b'; ctx.lineWidth = 4; ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.arc(wx, wy, 18, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#c9b79f';
+        ctx.beginPath(); ctx.arc(wx, wy, 8, 0, 7); ctx.fill();
+      };
+      const floor = y + d - 16;
+      rr(ctx, x + 4, y - h + 34, w - 8, d + h - 74, 12, '#8d5a2b');
+      box(ctx, x + 6, y - 14, w - 12, d - 6, h - 38, { top: '#e39a45', front: '#b06a2a', r: 12 });
+      rr(ctx, x + 22, y - h + 32, 74, d - 34, 8, '#6d4420');
+      // Cab
+      rr(ctx, x + w - 88, y - h + 8, 72, d - 4, 12, '#f0b063');
+      rr(ctx, x + w - 82, y - h + 38, 60, d - 42, 9, '#12242e');
+      rr(ctx, x + w - 76, y - h + 43, 22, d - 56, 6, 'rgba(150,215,240,0.35)');
+      // Load: tied-down cans
+      drum(ctx, x + 30, y - h + 38, 24, 16, 20, { top: '#c4502e', front: '#a23f22' });
+      drum(ctx, x + 60, y - h + 42, 24, 16, 20, { top: '#3b7fb0', front: '#2c638c' });
+      for (const wx of [x + 34, x + w / 2, x + w - 34]) wheel(wx, floor);
+      rr(ctx, x + w - 12, floor - 32, 9, 11, 3, '#fff2c4');
+      return;
+    }
+    case 'tank': {
+      const [top, front, glow] = v === 1
+        ? ['#3b5d57', '#2a4843', '#5eead4']
+        : ['#48627a', '#33495d', '#38bdf8'];
+      drum(ctx, x, y, w, d, h, { top, front });
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      for (const k of [0.16, 0.84]) {
+        ctx.beginPath();
+        ctx.ellipse(cx, y + d / 2 - h * k, w / 2, d / 2, 0, 0, Math.PI);
+        ctx.ellipse(cx, y + d / 2 - h * k - 6, w / 2, d / 2, 0, Math.PI, 0, true);
+        ctx.fill();
+      }
+      // How full it is, down the front
+      const gh = h * 0.5;
+      const gy = y + d - h * 0.76;
+      rr(ctx, cx - 9, gy, 18, gh, 7, '#0a141c');
+      ctx.globalAlpha = 0.85;
+      rr(ctx, cx - 6, gy + gh * 0.36, 12, gh * 0.64 - 3, 5, glow);
+      ctx.globalAlpha = 1;
+      drum(ctx, cx - 11, y + d / 2 - h - 9, 22, 14, 8, { top: '#8fa3b3', front: '#5d7284' });
+      return;
+    }
+    case 'bench': {
+      const wood = v === 2;
+      box(ctx, x, y, w, d, h, wood ? { top: '#8a6a46', front: '#5b442c' } : { top: '#c9d6db', front: '#5f7682' });
+      const ty = y - h;
+      if (wood) {
+        // A vice, a saw and somebody's half-finished something
+        rr(ctx, x + 12, ty + 12, 26, 18, 3, '#4b5a66');
+        rr(ctx, x + 20, ty + 6, 10, 28, 2, '#7d8f9c');
+        ctx.fillStyle = '#d7dee3';
+        ctx.beginPath(); ctx.moveTo(x + 58, ty + 18); ctx.lineTo(x + 104, ty + 12); ctx.lineTo(x + 104, ty + 24); ctx.closePath(); ctx.fill();
+        rr(ctx, x + 102, ty + 9, 16, 17, 5, '#c4502e');
+        rr(ctx, x + 132, ty + 10, 30, 22, 3, '#2b3a46');
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x + 138, ty + 26); ctx.lineTo(x + 148, ty + 14); ctx.lineTo(x + 156, ty + 26); ctx.stroke();
+      } else {
+        // Glassware
+        const colours = v === 1 ? ['#f472b6', '#facc15', '#5eead4'] : ['#5eead4', '#a78bfa', '#7dd3fc'];
+        for (let i = 0; i < 3; i++) {
+          const fx = x + 26 + i * 26;
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath(); ctx.moveTo(fx - 3, ty - 6); ctx.lineTo(fx + 3, ty - 6); ctx.lineTo(fx + 10, ty + 20); ctx.lineTo(fx - 10, ty + 20); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = colours[i];
+          ctx.beginPath(); ctx.moveTo(fx - 6, ty + 8); ctx.lineTo(fx + 6, ty + 8); ctx.lineTo(fx + 9, ty + 19); ctx.lineTo(fx - 9, ty + 19); ctx.closePath(); ctx.fill();
+        }
+        // Microscope
+        rr(ctx, x + w - 58, ty + 18, 34, 9, 3, '#24303a');
+        ctx.save(); ctx.translate(x + w - 38, ty + 6); ctx.rotate(0.5); rr(ctx, -5, -22, 11, 32, 3, '#33424f'); rr(ctx, -4, -28, 9, 8, 2, '#eef2f5'); ctx.restore();
+        rr(ctx, x + 108, ty + 12, 18, 22, 2, '#f8fafc');
+      }
+      return;
+    }
   }
+}
+
+/** Half the width of the wall of screens. */
+export const MONITOR_HALF = 72;
+
+/** The empty bank of screens. What is on them moves, so the scene paints that. */
+export function drawMonitorFrame(ctx: Ctx, m: StationMonitor) {
+  rr(ctx, m.x - MONITOR_HALF, m.y - 54, MONITOR_HALF * 2, 48, 6, '#0c1218');
+  rr(ctx, m.x - MONITOR_HALF + 3, m.y - 51, MONITOR_HALF * 2 - 6, 42, 4, '#27343f');
+}
+
+/** What is on the screens: a grey picture of nothing much, or snow when the power is out. */
+export function drawMonitorScreens(ctx: Ctx, m: StationMonitor, live: boolean, dead: boolean, near: boolean, time: number) {
+  for (let i = 0; i < 4; i++) {
+    const x = m.x - 65 + i * 33;
+    const y = m.y - 47;
+    rr(ctx, x, y, 30, 34, 2, dead ? '#15181c' : live ? '#1d4a52' : '#14303a');
+    if (dead) {
+      for (let k = 0; k < 14; k++) {
+        const u = Math.abs(Math.sin(k * 12.9 + i * 7 + Math.floor(time * 12) * 3.1)) ;
+        const w = Math.abs(Math.sin(k * 78.2 + i * 3 + Math.floor(time * 12) * 5.7));
+        ctx.fillStyle = `rgba(200,210,220,${0.12 + u * 0.3})`;
+        ctx.fillRect(x + u * 27, y + w * 32, 3, 1.6);
+      }
+      continue;
+    }
+    // Floor, walls, and somebody small going past
+    ctx.fillStyle = 'rgba(160,230,235,0.28)';
+    ctx.fillRect(x + 3, y + 17 - (i % 2) * 4, 24, 9);
+    ctx.fillRect(x + 8 + i * 3, y + 6, 6, 24);
+    ctx.fillStyle = live ? '#ffe08a' : 'rgba(255,224,138,0.5)';
+    ctx.fillRect(x + 4 + ((time * (3 + i) + i * 9) % 21), y + 18 - (i % 2) * 4, 2.6, 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x, y + ((time * 14 + i * 8) % 34), 30, 2);
+  }
+  if (near) {
+    ctx.strokeStyle = `rgba(165,180,252,${0.55 + 0.3 * Math.sin(time * 3.4)})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.roundRect(m.x - MONITOR_HALF - 2, m.y - 56, MONITOR_HALF * 2 + 4, 52, 8); ctx.stroke();
+  }
+}
+
+/** A camera on its bracket. The light is red for as long as somebody is watching. */
+export function drawCamera(ctx: Ctx, c: StationCamera, live: boolean, time: number) {
+  const { x } = c;
+  const y = c.y - 30;
+  const lean = Math.max(-1, Math.min(1, (c.look[0] - x) / 120));
+  if (live) {
+    const beat = 0.6 + 0.4 * Math.sin(time * 6);
+    const g = ctx.createRadialGradient(x, y - 11, 1, x, y - 11, 34);
+    g.addColorStop(0, `rgba(255,70,70,${0.75 * beat})`);
+    g.addColorStop(1, 'rgba(255,70,70,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 36, y - 46, 72, 72);
+  }
+  rr(ctx, x - 5, y - 6, 10, 12, 2, '#11181e');
+  ctx.save();
+  ctx.translate(x, y + 3);
+  ctx.rotate(lean * 0.35);
+  rr(ctx, -14, -7, 28, 16, 4, '#0e1419');
+  rr(ctx, -12.5, -6, 25, 13, 3, '#e6ecf0');
+  ctx.fillStyle = '#0c1a22';
+  ctx.beginPath(); ctx.arc(lean * 6, 2, 5.6, 0, 7); ctx.fill();
+  ctx.fillStyle = live ? '#ff9d9d' : '#5b8296';
+  ctx.beginPath(); ctx.arc(lean * 6 - 1.4, 0.6, 1.9, 0, 7); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#0e1419';
+  ctx.beginPath(); ctx.arc(x, y - 11, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = live ? '#ff4646' : '#4a1c1f';
+  ctx.beginPath(); ctx.arc(x, y - 11, 3.4, 0, 7); ctx.fill();
 }
 
 const TASK_GLOW: Partial<Record<StationConsole['task'], string>> = {

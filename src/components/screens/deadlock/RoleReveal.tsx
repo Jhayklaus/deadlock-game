@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 import { useGameStore } from '../../../lib/store';
-import { getConsole, getStationRoom } from '../../../data/stationMaps';
+import { getConsole, getStationRoom, sayRoom } from '../../../data/stationMaps';
 import type { StationRole } from '../../../data/stationRoles';
 import { rolesInPlay, stationRole } from '../../../data/stationRoles';
 import { score } from '../../../lib/score';
@@ -71,7 +71,7 @@ export default function RoleReveal() {
               return (
                 <li key={id} className="flex items-start gap-2 leading-snug">
                   <MapPin size={18} strokeWidth={2.5} className="mt-0.5 shrink-0 text-print/45" />
-                  <span>{c?.name} <span className="text-print/60">in {getStationRoom(c?.roomId)?.name}</span></span>
+                  <span>{c?.name} <span className="text-print/60">in {sayRoom(getStationRoom(c?.roomId))}</span></span>
                 </li>
               );
             })}

@@ -10,8 +10,8 @@ where everything lives.
 | Nine boxes on a diagram; click one to be there | One continuous station you walk through, camera following you |
 | Everyone's room is always visible | You see what is in your line of sight. Walls, doors and crates block it |
 | Report a body from anywhere in the room | Find the body, get close to it, report it |
-| Emergency meeting from anywhere | Walk to the button on the Atrium table |
-| Three puzzles picked at random | Nineteen consoles across nine rooms, seventeen kinds of puzzle |
+| Emergency meeting from anywhere | Walk to the button on the table where everyone starts |
+| Three puzzles picked at random | About twenty consoles a map, seventeen kinds of puzzle |
 | Dead players look at a card | Dead players become ghosts: drift through walls, watch, finish tasks |
 
 ## Controls
@@ -21,6 +21,8 @@ where everything lives.
 | Move | `W A S D` or arrows | Stick, bottom left |
 | Use (console, repair, emergency button) | `E` or `Space` | Use |
 | Report a body | `R` | Report |
+| Watch the cameras | `E` at the screens in Security | Watch |
+| Microphone on or off, where there is voice | `N` | Mic |
 | Station map | `M` or `Tab` | Map |
 | Your role's ability | `F` | Named after it |
 | **Impostor, Sheriff:** kill, shoot | `Q` | Kill, Shoot |
@@ -59,6 +61,56 @@ settings switch, a button and its keys. Then give its ability a case in
 `StationHost.perform`, an icon in `Hud.tsx`, and something for bots to do with
 it in `bots.ts`.
 
+## Maps
+
+The host picks one under **Where to** in the lobby settings, or picks **Surprise
+us** for a coin toss before every game.
+
+| | Meridian Station | Harmattan Outpost |
+| --- | --- | --- |
+| Where | In orbit | In a dust storm |
+| Shape | Everything meets in the Atrium | One long ring round the middle |
+| Start and red button | Atrium | Canteen |
+| Lights are fixed in | Engineering | Workshop |
+| The quiet way round | The vents | The vents, and a drain under the south side |
+
+## Security cameras
+
+Each map has a Security room with screens showing four other places. While
+anybody sits at them, every camera on the map shows a red light, and so do the
+camera marks on the wall map. Nobody is told who is watching.
+
+- Whoever is watching cannot see their own room, and gets up if they move, die or
+  a meeting is called.
+- A camera sees what is in front of it: walls, shut doors and furniture hide
+  things from it. Somebody in a vent is not on it. A Mimic is whoever they look like.
+- With the lights cut there is no signal.
+- You cannot report a body, or do anything else to anyone, through a camera.
+- Bots use them too. A bot that sees something on a screen says it was on the
+  cameras, and an impostor bot avoids killing or venting in front of a live one.
+
+## Nearby voice
+
+Only where the server has [voice set up](../README.md#️-in-app-voice-optional).
+Out on the station you hear people who are close: plainly up to the other side of
+a table, then fading to nothing at a little further than the crew can see. They
+sound as if they are to your left or right, and a wall or a shut door leaves a
+quiet, muffled voice. In meetings everybody hears everybody. The host can turn it
+off, which keeps the station silent between meetings.
+
+- A microphone is held off while its owner is in a vent or in disguise, and they
+  are told why. Otherwise the voice would give away what the picture hides.
+- Whoever is talking has a small mark over their head, if you can see them. You
+  are never told that somebody is talking out of your earshot.
+- Dying cuts the voice off at once, then moves it to the Dead channel, where
+  distance does not matter.
+- A watching host hears what is in the picture, or what the player they follow
+  hears.
+
+How far a voice carries is worked out by each listener's own browser, so somebody
+who rewrote the game's code could listen from further away. Which channel
+each player gets, living or dead, is the server's decision.
+
 ## Music
 
 Nothing here is a recording. `scripts/music/deadlock.py` builds every track from
@@ -84,10 +136,12 @@ If the length of a sabotage changes, `meltdown` has to change with it.
 
 ## How it runs
 
-- `src/data/stationMaps.ts` — a map is data: rooms, halls, furniture, consoles,
-  doors, vents. A second map is a second object in this file.
+- `src/data/maps/` — the maps. A map is data: rooms, halls, furniture, consoles,
+  doors, vents, cameras. `src/data/stationMaps.ts` says what one is made of.
 - `src/lib/station/geometry.ts` — collision, line of sight and the visibility
   polygon, all read from one distance field built from the map.
+- `src/lib/station/hearing.ts` — how loud somebody is from where you stand.
+  `src/lib/voice.ts` turns that into sound.
 - `src/lib/station/nav.ts` — pathfinding for bots.
 - `src/lib/station/host.ts` — the rules. Runs only in the host's browser.
 - `src/lib/station/bots.ts` — bots that walk, work, hunt, witness and remember.
@@ -102,11 +156,11 @@ If the length of a sabotage changes, `meltdown` has to change with it.
 
 ### Adding a map
 
-Add another `StationMap` to `stationMaps.ts`: room outlines, halls, doors,
-furniture, consoles, vents, the two repair points and the button. Collision,
-sight, pathfinding, the drawing and the wall map are all built from it. What is
-missing is the picker: `state.mapId` already travels with the game, but nothing
-sets it to anything except the one map there is.
+Add a file to `src/data/maps/` and list it in `STATION_MAPS`: room outlines, halls,
+doors, furniture, consoles, vents, the screens and their cameras, the two repair
+points, the button, and a `look` for the colours. Collision, sight, pathfinding,
+the drawing, the wall map and the lobby's picker are all built from it. Give every
+room and console an id no other map uses.
 
 ### Network
 
@@ -118,6 +172,7 @@ not with its square. The relay server is untouched.
 Things a player should not know are not sent, rather than sent and hidden:
 
 - someone inside a vent is absent from the position update;
+- everyone is told that somebody is at the cameras, never who;
 - ghost positions go only to the dead;
 - cooldowns, task lists and fellow impostors go only to their owner;
 - a disguised Mimic is sent under the name they are wearing, so no other browser
@@ -173,15 +228,19 @@ at once and moves on. It is not offered while a person is playing.
 
 ## Balance
 
-Who wins with nothing but bots at the table, 150 simulated games each, on
-default settings:
+Who wins with nothing but bots at the table, on default settings. 400 simulated
+games each for five and eight players, 300 for six, 150 for twelve:
 
-| Players | Impostors | Crew | Impostors | Jester | Scavenger | Typical length |
+| Players | Map | Crew | Impostors | Jester | Scavenger | Typical length |
 | --- | --- | --- | --- | --- | --- | --- |
-| 5 | 1 | 40% | 60% | | | 3.4 min |
-| 6 | 1 | 47% | 42% | 5% | 5% | 4.0 min |
-| 8 | 1 | 55% | 27% | 7% | 11% | 5.2 min |
-| 12 | 2 | 51% | 27% | 19% | 2% | 5.4 min |
+| 5, one impostor | Meridian | 46% | 54% | | | 3.7 min |
+| | Harmattan | 45% | 55% | | | 3.7 min |
+| 6, one impostor | Meridian | 48% | 41% | 5% | 6% | 4.1 min |
+| | Harmattan | 52% | 38% | 3% | 7% | 4.3 min |
+| 8, one impostor | Meridian | 56% | 28% | 7% | 9% | 5.7 min |
+| | Harmattan | 58% | 26% | 8% | 8% | 5.5 min |
+| 12, two impostors | Meridian | 46% | 39% | 15% | 1% | 5.9 min |
+| | Harmattan | 49% | 37% | 11% | 3% | 6.5 min |
 
 People will play differently from bots, so treat these as a starting point. The
 knobs are in the lobby: impostors, tasks each, kill and sabotage cooldowns, and

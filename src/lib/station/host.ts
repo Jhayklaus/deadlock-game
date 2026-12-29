@@ -12,11 +12,11 @@ import {
   KILL_COOLDOWN_SECONDS, SABOTAGE_COOLDOWN_SECONDS, SABOTAGE_DURATIONS,
 } from '../../modes/deadlock';
 import type { StationDoor, StationMap } from '../../data/stationMaps';
-import { getConsole, getStationMap, getStationRoom } from '../../data/stationMaps';
+import { getConsole, getStationMap, getStationRoom, meetingPlace, repairPlace, sayRoom } from '../../data/stationMaps';
 import type { StationRole } from '../../data/stationRoles';
 import { stationRole } from '../../data/stationRoles';
 import type { StationGeometry } from './geometry';
-import { canSee, canStand, canWalkStraight, getGeometry, placeAt, shutDoors } from './geometry';
+import { canSee, canStand, canWalkStraight, films, getGeometry, placeAt, shutDoors } from './geometry';
 import { walkDistance } from './nav';
 import { StationBots } from './bots';
 import type { Pose, StationEventKind, StationState } from './state';
@@ -165,6 +165,7 @@ export class StationHost {
   private dropAbilities(s: StationState) {
     s.vent = {};
     s.ventUntil = {};
+    s.atCams = [];
     s.abilityUntil = {};
     s.shields = {};
     s.tags = {};
@@ -283,7 +284,62 @@ export class StationHost {
 
   placeOf(id: string): string {
     const p = this.state?.pose[id];
-    return p ? placeAt(this.map, p.x, p.y).name : 'the Atrium';
+    return p ? placeAt(this.map, p.x, p.y).name : meetingPlace(this.map);
+  }
+
+  // ── The cameras ───────────────────────────────────────────────────────────
+
+  /** Whether the cameras are running: somebody is at them, and there is power. */
+  camsLive(): boolean {
+    const s = this.state;
+    return !!s && s.atCams.length > 0 && s.sabotage?.kind !== 'lights';
+  }
+
+  /** Whether a spot is being watched right now, by whoever is at the cameras. */
+  filmed(x: number, y: number): boolean {
+    if (!this.camsLive()) return false;
+    const shut = this.shut();
+    return this.map.cameras.some(c => films(this.geo, c, x, y, shut));
+  }
+
+  /** Can one player see a spot on the screens in front of them? */
+  watches(id: string, x: number, y: number): boolean {
+    return !!this.state?.atCams.includes(id) && this.filmed(x, y);
+  }
+
+  /** Whoever got up, was killed or dropped out is not watching any more. */
+  private checkCams() {
+    const s = this.state!;
+    if (s.atCams.length === 0) return;
+    const players = this.port.players();
+    const { x, y } = this.map.monitor;
+    const still = s.atCams.filter(id => {
+      const p = players[id];
+      return p?.isAlive && !s.vent[id] && this.near(id, x, y, USE_RANGE + 40)
+        && (p.isBot ? this.bots.atCams(id) : p.isOnline !== false);
+    });
+    if (still.length === s.atCams.length) return;
+    s.atCams = still;
+    this.publish();
+  }
+
+  private sitAtCams(id: string, on: boolean): boolean {
+    const s = this.state!;
+    const already = s.atCams.includes(id);
+    if (!on) {
+      if (already) {
+        s.atCams = s.atCams.filter(i => i !== id);
+        this.publish();
+      }
+      return true;
+    }
+    const { x, y } = this.map.monitor;
+    if (!this.isAlive(id) || s.vent[id] || !this.near(id, x, y, USE_RANGE + 40)) return false;
+    if (already) return true;
+    s.atCams.push(id);
+    this.record('cams', id, `${this.nameOf(id)} sat down at the cameras`);
+    this.publish();
+    return true;
   }
 
   /** Where to stand to use a console. */
@@ -335,6 +391,7 @@ export class StationHost {
       colors: s.colors,
       bodies: s.bodies.map(b => ({ playerId: b.playerId, x: Math.round(b.x), y: Math.round(b.y) })),
       ...this.taskCounts(),
+      camsLive: this.camsLive(),
       sabotage: s.sabotage && {
         kind: s.sabotage.kind,
         roomId: s.sabotage.roomId,
@@ -413,6 +470,7 @@ export class StationHost {
     }
     if (s.vent[id]) return 'Inside a vent';
     if (p.a === 3) return 'Playing dead';
+    if (s.atCams.includes(id)) return s.sabotage?.kind === 'lights' ? 'Staring at dead screens' : 'Watching the cameras';
     const plan = this.bots.doing(id);
     if (plan) return plan;
     if (p.a === 2) {
@@ -429,7 +487,7 @@ export class StationHost {
       type: 'DL_FX', senderId: this.port.me(), payload: { kind, x: Math.round(x), y: Math.round(y) },
     });
     for (const p of Object.values(this.port.players())) {
-      if (p.isBot || (only ? !only.includes(p.id) : p.isAlive && !this.sees(p.id, x, y))) continue;
+      if (p.isBot || (only ? !only.includes(p.id) : p.isAlive && !this.sees(p.id, x, y) && !this.watches(p.id, x, y))) continue;
       this.port.toOne(p.id, {
         type: 'DL_FX', senderId: this.port.me(),
         payload: { kind, x: Math.round(x), y: Math.round(y) },
@@ -471,6 +529,7 @@ export class StationHost {
     if (this.ghostBotWork(now)) return;
     if (this.tickNo % TICK_HZ === 0 && this.recount()) return;
     this.runAbilities(now);
+    this.checkCams();
 
     const players = this.port.players();
     const living: Array<[string, number, number, number, number]> = [];
@@ -676,7 +735,9 @@ export class StationHost {
     const s = this.state;
     if (!s) return false;
     if (type === 'DL_HELLO') {
-      // A client that has just opened the station and knows nothing yet.
+      // A client that has just opened the station and knows nothing yet. Nothing
+      // is open on its screen either, the cameras included.
+      this.sitAtCams(id, false);
       this.port.toOne(id, { type: 'DEADLOCK_STATE', senderId: this.port.me(), payload: this.publicState() });
       this.tell(id);
       return true;
@@ -690,6 +751,7 @@ export class StationHost {
       case 'DL_SABOTAGE':
         return this.sabotage(id, String(payload.kind ?? ''), payload.roomId ? String(payload.roomId) : null);
       case 'DL_FIX': return this.repair(id);
+      case 'DL_CAMS': return this.sitAtCams(id, payload.on === true);
       case 'DL_MEETING': return this.meet(id, payload.bodyId ? String(payload.bodyId) : null);
       case 'DL_ABILITY': return this.ability(id, payload.targetId ? String(payload.targetId) : null);
       default: return false;
@@ -973,14 +1035,14 @@ export class StationHost {
     for (const other of s.impostorIds) s.sabotageReadyAt[other] = now + wait;
     this.record('sabotage', id, `${this.nameOf(id)} ${
       kind === 'lights' ? 'cut the lights'
-        : kind === 'doors' ? `sealed ${getStationRoom(sealed, this.map)?.name ?? 'a room'}`
+        : kind === 'doors' ? `sealed ${sayRoom(getStationRoom(sealed, this.map))}`
         : 'set off a meltdown'}`);
     s.sabotage = { kind: kind as SabotageKind, roomId: sealed, endsAt: now + SABOTAGE_DURATIONS[kind as SabotageKind] * 1000 };
 
     this.port.announce(
-      kind === 'lights' ? 'The lights went out. Someone reset the breakers in Engineering.'
-        : kind === 'doors' ? `The doors to ${getStationRoom(sealed, this.map)?.name ?? 'a room'} slammed shut.`
-        : 'REACTOR MELTDOWN. Someone get to the Reactor.'
+      kind === 'lights' ? `The lights went out. Someone reset the breakers in ${repairPlace(this.map, 'lights')}.`
+        : kind === 'doors' ? `The doors to ${sayRoom(getStationRoom(sealed, this.map))} slammed shut.`
+        : `REACTOR MELTDOWN. Someone get to ${repairPlace(this.map, 'reactor')}.`
     );
     this.publish();
     for (const other of s.impostorIds) this.tell(other);
@@ -1005,7 +1067,7 @@ export class StationHost {
     const s = this.state!;
     if (!this.isAlive(id) || s.vent[id]) return false;
 
-    let placeName = 'the Atrium';
+    let placeName = meetingPlace(this.map);
     if (bodyId) {
       const body = s.bodies.find(b => b.playerId === bodyId);
       if (!body || !this.near(id, body.x, body.y, REPORT_RANGE + 40)) return false;

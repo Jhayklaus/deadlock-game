@@ -14,7 +14,8 @@
  * Doors move, so they are not in the fields. They are a short list of
  * rectangles checked alongside.
  */
-import type { Point, StationDoor, StationMap } from '../../data/stationMaps';
+import type { Point, StationCamera, StationDoor, StationMap } from '../../data/stationMaps';
+import { CAMERA_EYE, CAMERA_FRAME, sayRoom } from '../../data/stationMaps';
 
 /** World units per field cell. Finer is smoother on the cut corners. */
 const CELL = 5;
@@ -283,13 +284,13 @@ function rayToRect(ox: number, oy: number, dx: number, dy: number, r: StationDoo
 /** How far you can see from a point in a direction, up to `max`. */
 export function castRay(
   g: StationGeometry, ox: number, oy: number, dx: number, dy: number, max: number,
-  shut: ReadonlyArray<StationDoor> = []
+  shut: ReadonlyArray<StationDoor> = [], through = g.sight
 ): number {
   let limit = max;
   for (const door of shut) limit = Math.min(limit, rayToRect(ox, oy, dx, dy, door));
   let t = 0;
   for (let i = 0; i < 90 && t < limit; i++) {
-    const d = sample(g.sight, ox + dx * t, oy + dy * t);
+    const d = sample(through, ox + dx * t, oy + dy * t);
     if (d < 1) break;
     t += Math.max(2, d * 0.96);
   }
@@ -304,6 +305,26 @@ export function canSee(
   const dist = Math.hypot(bx - ax, by - ay);
   if (dist < 1) return true;
   return castRay(g, ax, ay, (bx - ax) / dist, (by - ay) / dist, dist, shut) >= dist - 6;
+}
+
+/** The same, for a voice: walls and shut doors are in the way, furniture is not. */
+export function canHear(
+  g: StationGeometry, ax: number, ay: number, bx: number, by: number,
+  shut: ReadonlyArray<StationDoor> = []
+): boolean {
+  const dist = Math.hypot(bx - ax, by - ay);
+  if (dist < 1) return true;
+  return castRay(g, ax, ay, (bx - ax) / dist, (by - ay) / dist, dist, shut, g.walls) >= dist - 6;
+}
+
+/** Is a spot in a camera's picture? */
+export function films(
+  g: StationGeometry, camera: StationCamera, x: number, y: number,
+  shut: ReadonlyArray<StationDoor> = []
+): boolean {
+  const [cx, cy] = camera.look;
+  if (Math.abs(x - cx) > CAMERA_FRAME.w / 2 || Math.abs(y - cy) > CAMERA_FRAME.h / 2) return false;
+  return canSee(g, camera.x, camera.y + CAMERA_EYE, x, y, shut);
 }
 
 /** Can a body walk straight from one point to another? */
@@ -362,14 +383,14 @@ export function sightOutline(
 export interface Place {
   /** A room id, or null in a hall. */
   readonly roomId: string | null;
-  /** Something you could say out loud: "Medbay", "the west hall". */
+  /** Something you could say out loud: "Medbay", "the Lab", "the west hall". */
   readonly name: string;
 }
 
 /** Names the spot someone is standing in. */
 export function placeAt(map: StationMap, x: number, y: number): Place {
   for (const r of map.rooms) {
-    if (insidePolygon(r.poly, x, y)) return { roomId: r.id, name: r.name };
+    if (insidePolygon(r.poly, x, y)) return { roomId: r.id, name: sayRoom(r) };
   }
   for (const h of map.halls) {
     if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return { roomId: null, name: h.name };

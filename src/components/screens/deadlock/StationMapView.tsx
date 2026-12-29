@@ -8,21 +8,41 @@ import type { StationMap, StationRoom } from '../../../data/stationMaps';
 import { getConsole } from '../../../data/stationMaps';
 import type { StationRole } from '../../../data/stationRoles';
 import { SUITS } from './render/palette';
+import { planBox } from './StationPlan';
 import { useNow } from './useNow';
 
-/** Near the middle of the room, inside its walls, and clear of any console marked there. */
-function labelSpot(room: StationRoom, map: StationMap): [number, number] {
-  const [x, y] = room.centre;
-  const marks = [...map.consoles, ...Object.values(map.repairs)];
-  const reach = room.name.length * 27 + 45;
+/** Lettering on a phone, where it is biggest: how wide a letter is, and how tall a line. */
+const LETTER = 43;
+const LINE = 84;
+
+interface Label { lines: string[]; x: number; y: number }
+
+/** Inside the room's walls, clear of anything marked there, and otherwise as near the middle as it gets. */
+function placeLabel(room: StationRoom, map: StationMap): Label {
+  const xs = room.poly.map(p => p[0]);
   const ys = room.poly.map(p => p[1]);
-  const [top, bottom] = [Math.min(...ys) + 65, Math.max(...ys) - 65];
-  const fits = ([dx, dy]: number[]) =>
-    y + dy > top && y + dy < bottom
-    && !marks.some(c => Math.abs(c.x - x - dx) < reach && Math.abs(c.y - y - dy) < 85);
-  const tries = [0, 50, -50, 90, -90, 130, -130, 170, -170].flatMap(dy => [[0, dy], [70, dy], [-70, dy]]);
-  const [dx, dy] = tries.find(fits) ?? [0, 0];
-  return [x + dx, y + dy + 25];
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const lines = room.name.length * LETTER > right - left - 30 ? room.name.split(' ') : [room.name];
+  const halfW = (Math.max(...lines.map(l => l.length)) * LETTER) / 2;
+  const halfH = (lines.length * LINE) / 2;
+
+  const marks = [...map.consoles, ...Object.values(map.repairs), ...map.cameras];
+  const over = (spots: ReadonlyArray<{ x: number; y: number }>, x: number, y: number) =>
+    spots.filter(m => Math.abs(m.x - x) < halfW + 42 && Math.abs(m.y - y) < halfH + 34).length;
+
+  const [cx, cy] = [(left + right) / 2, (top + bottom) / 2];
+  const roomX = Math.max(0, (right - left) / 2 - halfW - 18);
+  const roomY = Math.max(0, (bottom - top) / 2 - halfH - 18);
+  let best = { x: cx, y: cy, cost: Infinity };
+  for (let i = -5; i <= 5; i++) {
+    for (let j = -5; j <= 5; j++) {
+      const x = cx + (roomX * i) / 5;
+      const y = cy + (roomY * j) / 5;
+      const cost = over(marks, x, y) * 1000 + over(map.vents, x, y) * 400 + Math.hypot(x - cx, y - cy);
+      if (cost < best.cost) best = { x, y, cost };
+    }
+  }
+  return { lines, x: best.x, y: best.y - halfH + LINE * 0.77 };
 }
 
 /**
@@ -39,7 +59,7 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
   const { map } = stationWorld;
   const me = useRef<SVGGElement>(null);
   const tag = useRef<SVGGElement>(null);
-  const labels = useMemo(() => new Map(map.rooms.map(r => [r.id, labelSpot(r, map)])), [map]);
+  const labels = useMemo(() => new Map(map.rooms.map(r => [r.id, placeLabel(r, map)])), [map]);
 
   // The dot moves with you, without re-rendering the whole map.
   useEffect(() => {
@@ -97,9 +117,9 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
           </button>
         </div>
 
-        <svg viewBox="60 40 3100 2220" className="min-h-0 w-full flex-1 rounded-3xl bg-pit/60 sideways:absolute sideways:inset-y-2 sideways:right-3 sideways:h-[calc(100%-1rem)] sideways:w-[calc(100%-15.5rem)]" role="img" aria-label="Plan of the station">
+        <svg viewBox={planBox(map)} className="min-h-0 w-full flex-1 rounded-3xl bg-pit/60 sideways:absolute sideways:inset-y-2 sideways:right-3 sideways:h-[calc(100%-1rem)] sideways:w-[calc(100%-15.5rem)]" role="img" aria-label="Plan of the station">
           {map.halls.map(h => (
-            <rect key={h.id} x={h.x} y={h.y} width={h.w} height={h.h} fill="#2b4f4c" />
+            <rect key={h.id} x={h.x} y={h.y} width={h.w} height={h.h} fill={`rgb(${map.look.hallLight} / 0.24)`} />
           ))}
           {map.rooms.map(r => (
             <g
@@ -119,11 +139,21 @@ export default function StationMapView({ role, onClose }: { role: StationRole; o
                 strokeLinejoin="round"
               />
               <text
-                x={labels.get(r.id)![0]} y={labels.get(r.id)![1]} textAnchor="middle"
+                y={labels.get(r.id)!.y} textAnchor="middle"
                 fontWeight={800} fill="#fff3dc" fontFamily="Gabarito" className="pointer-events-none select-none [font-size:88px] sm:[font-size:66px]"
               >
-                {r.name}
+                {labels.get(r.id)!.lines.map((line, i) => (
+                  <tspan key={line} x={labels.get(r.id)!.x} dy={i * LINE}>{line}</tspan>
+                ))}
               </text>
+            </g>
+          ))}
+
+          {/* Where the cameras hang, and whether anybody is on the other end. */}
+          {map.cameras.map(c => (
+            <g key={c.id} transform={`translate(${c.x} ${c.y - 4})`} className="pointer-events-none">
+              <circle r={27} fill={deadlock.camsLive ? '#ff4646' : '#1c1230'} stroke="#fff3dc" strokeWidth={7} className={clsx(deadlock.camsLive && 'animate-pulse')} />
+              <circle r={9} fill="#fff3dc" />
             </g>
           ))}
 

@@ -5,14 +5,16 @@ import { useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
 import { score } from '../../../lib/score';
+import { voiceManager } from '../../../lib/voice';
 import { stationWorld } from '../../../lib/station/world';
 import type { Hud as HudFacts } from '../../../lib/station/world';
-import { getConsole } from '../../../data/stationMaps';
+import { getConsole, meetingPlace } from '../../../data/stationMaps';
 import { stationRole } from '../../../data/stationRoles';
 import type { SabotageKind } from '../../../lib/types';
 import DeadChat from '../../DeadChat';
 import { StationScene } from './render/scene';
 import Hud from './Hud';
+import Cameras from './Cameras';
 import { Key } from '../../ui/Key';
 import Panel from './Panel';
 import StationMapView from './StationMapView';
@@ -27,6 +29,7 @@ import type { StationAction } from './useStationControls';
 type Panel =
   | { kind: 'console'; use: 'task' | 'fake' | 'repair'; id: string }
   | { kind: 'button' }
+  | { kind: 'cams' }
   | { kind: 'map' }
   | { kind: 'faces' }
   | { kind: 'chat' }
@@ -59,7 +62,7 @@ export default function Station() {
   const close = useCallback(() => setPanel(null), []);
 
   // Everyone can see that you are busy, and you cannot walk away mid-puzzle.
-  const working = panel?.kind === 'console';
+  const working = panel?.kind === 'console' || panel?.kind === 'cams';
   useEffect(() => {
     stationWorld.busy = working;
     return () => { stationWorld.busy = false; };
@@ -95,7 +98,7 @@ export default function Station() {
     switch (action) {
       case 'use':
         if (!hud.use) return;
-        if (hud.use.kind === 'button') setPanel({ kind: 'button' });
+        if (hud.use.kind === 'button' || hud.use.kind === 'cams') setPanel({ kind: hud.use.kind });
         else setPanel({ kind: 'console', use: hud.use.kind, id: hud.use.id });
         return;
       case 'report':
@@ -148,6 +151,9 @@ export default function Station() {
       case 'chat':
         if (!living) setPanel(p => (p?.kind === 'chat' ? null : { kind: 'chat' }));
         return;
+      case 'mic':
+        void voiceManager.toggleMute();
+        return;
       case 'close':
         setPanel(null);
         setDied(false);
@@ -155,7 +161,7 @@ export default function Station() {
   }, []);
 
   // The map and the ghosts' chat can stay open while you walk.
-  useStationControls(act, panel?.kind === 'console' || panel?.kind === 'button' || panel?.kind === 'faces');
+  useStationControls(act, working || panel?.kind === 'button' || panel?.kind === 'faces');
 
   const unread = useUnreadGhostChat(panel?.kind === 'chat');
   const console_ = panel?.kind === 'console' ? getConsole(panel.id, stationWorld.map) : null;
@@ -169,6 +175,7 @@ export default function Station() {
 
       {panel?.kind === 'map' && <StationMapView role={role} onClose={close} />}
       {panel?.kind === 'button' && <EmergencyPanel onClose={close} />}
+      {panel?.kind === 'cams' && <Cameras onClose={close} />}
       {panel?.kind === 'faces' && <FacePicker onClose={close} />}
       {panel?.kind === 'console' && console_ && (
         <StationTask
@@ -249,6 +256,7 @@ function useStationView(canvasRef: React.RefObject<HTMLCanvasElement>) {
         players: state.players,
         deadlock: state.deadlock,
         calm: !!calm?.matches,
+        speaking: voiceManager.getStatus().speaking,
       });
     };
     frame = requestAnimationFrame(paint);
@@ -307,7 +315,7 @@ function EmergencyPanel({ onClose }: { onClose: () => void }) {
   const reason = deadlock.emergencyUsed ? 'You have already called your one meeting this game.'
     : melting ? 'The button is dead until the reactor is stable.'
     : wait > 0 ? `The button is recharging. ${wait}s left.`
-    : 'Everyone will be pulled back to the Atrium to talk and vote. You can only do this once a game.';
+    : `Everyone will be pulled back to ${meetingPlace(stationWorld.map)} to talk and vote. You can only do this once a game.`;
   const ready = !deadlock.emergencyUsed && !melting && wait === 0;
 
   return (

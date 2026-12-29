@@ -69,6 +69,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   deadlockTasks: 5,
   deadlockKillCooldown: 25,
   deadlockSabotageCooldown: 35,
+  deadlockMap: DEFAULT_STATION_MAP,
+  deadlockVoice: true,
   trialEnabled: true,
   defenseDuration: 30,
   verdictDuration: 30,
@@ -100,6 +102,7 @@ const DEFAULT_SETTINGS: GameSettings = {
 
 const DEFAULT_DEADLOCK: DeadlockView = {
   mapId: DEFAULT_STATION_MAP,
+  camsLive: false,
   colors: {},
   bodies: [],
   myTasks: [],

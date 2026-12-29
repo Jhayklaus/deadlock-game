@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import {
-  AirVent, Check, Flag, Lightbulb, Megaphone, ShieldPlus, Skull, Sparkles, Vote, Wrench,
+  AirVent, Cctv, Check, Flag, Lightbulb, Megaphone, ShieldPlus, Skull, Sparkles, Vote, Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { StationEvent, StationEventKind } from '../../../lib/station/state';
@@ -14,6 +14,7 @@ const STYLES: Record<StationEventKind, [LucideIcon, string]> = {
   task: [Check, 'text-success'],
   sabotage: [Lightbulb, 'text-warning'],
   fix: [Wrench, 'text-accent'],
+  cams: [Cctv, 'text-ink-muted'],
   meeting: [Megaphone, 'text-info'],
   vote: [Vote, 'text-info'],
 };
@@ -31,7 +32,7 @@ export default function EventLog({ log, className }: { log: ReadonlyArray<Statio
     <ol aria-label="What really happened" className={clsx('select-text', className)}>
       {[...log].reverse().map(e => {
         const [Icon, tone] = STYLES[e.kind];
-        const quiet = e.kind === 'task' || e.kind === 'round';
+        const quiet = e.kind === 'task' || e.kind === 'round' || e.kind === 'cams';
         return (
           <li key={e.n} className={clsx('flex items-start gap-3 px-4 py-2 text-sm leading-snug', quiet ? 'text-ink-muted' : 'text-ink')}>
             <Icon size={17} strokeWidth={2.5} className={clsx('mt-px shrink-0', tone)} />

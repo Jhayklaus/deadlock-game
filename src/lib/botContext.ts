@@ -1,5 +1,5 @@
 import type { GameModeId } from './types';
-import { describeConsole } from '../data/stationMaps';
+import { describeConsole, getStationMap } from '../data/stationMaps';
 import { stationRole } from '../data/stationRoles';
 
 /**
@@ -94,15 +94,15 @@ export const MODE_BRIEFINGS: Record<GameModeId, ModeBriefing> = {
       'consoles and do short jobs. Impostors kill anyone they catch alone, travel ' +
       'through floor vents, and break things: the lights, a room\'s doors, or the ' +
       'reactor. You only see what is in your line of sight. Finding a body, or ' +
-      'pressing the button in the Atrium, calls everyone into a meeting: a text ' +
+      'pressing the red button where everybody started, calls everyone into a meeting: a text ' +
       'discussion, then a vote. Some crew have a trade: the Engineer can use ' +
       'vents, the Medic shields people, the Tracker follows one person, the Sheriff ' +
       'can shoot. Some impostors can change shape (Mimic) or remove bodies ' +
       '(Cleaner). A Jester wins by being voted out, and a Scavenger by eating ' +
-      'bodies. Any of these may or may not be in the game. Rooms: Bridge, Comms, Quarters, Atrium, Storage, ' +
-      'Medbay, Engineering, Reactor, Airlock, with halls between them.',
+      'bodies. Any of these may or may not be in the game. In the Security room there are screens ' +
+      'showing four cameras, and a red light on every camera while somebody is watching.',
     notThis:
-      'Nobody moves during a meeting. There are no cameras, no logs and no night ' +
+      'Nobody moves during a meeting. There are no recordings, no logs and no night ' +
       'phase, and nobody can check a role. The scan shows movement, never ' +
       'who. You know only what your notes say you saw: do not claim to have seen ' +
       'anything else.',
@@ -162,12 +162,14 @@ export function secretBrief(
     case 'deadlock': {
       const tasks = (p.tasks as string[] | undefined) ?? [];
       const role = stationRole(roleId);
+      const map = getStationMap(p.mapId as string | undefined);
+      const rooms = `You are on ${map.name}. Its rooms are ${map.rooms.map(r => r.name).join(', ')}, with halls between them.`;
       if (role.side === 'impostor') {
-        return `${role.bot} You cannot complete tasks. Standing at a console is a cover story. ` +
+        return `${rooms} ${role.bot} You cannot complete tasks. Standing at a console is a cover story. ` +
           'Account for your movements plausibly and cast doubt elsewhere.';
       }
-      if (role.side === 'neutral') return `${role.bot} You have no real tasks.`;
-      return `${role.bot} Your jobs this game: ${tasks.length ? tasks.map(t => describeConsole(t)).join('; ') : 'none yet'}. ` +
+      if (role.side === 'neutral') return `${rooms} ${role.bot} You have no real tasks.`;
+      return `${rooms} ${role.bot} Your jobs this game: ${tasks.length ? tasks.map(t => describeConsole(t)).join('; ') : 'none yet'}. ` +
           'Say honestly where you were and what you were doing.';
     }
 

@@ -33,14 +33,24 @@ function resolveVoiceGrant(snapshot, userId) {
 
   if (!snapshot) return deny('no game state');
 
-  const player = snapshot.players?.[userId];
-  if (!player) return deny('not in this game');
-
   const phase = snapshot.phase || 'lobby';
+  const playing = phase !== 'lobby' && phase !== 'game_over';
+
+  const player = snapshot.players?.[userId];
+  if (!player) {
+    // A host who is watching has no seat at the table. They hear what the town
+    // hears, and keep what they can see to themselves until it is over.
+    if (snapshot.spectatorId === userId) {
+      return { channel: CHANNELS.TOWN, canPublish: !playing, reason: playing ? 'watching' : 'open floor' };
+    }
+    return deny('not in this game');
+  }
+
   const role = snapshot.allRoles?.[userId];
 
-  // The dead talk among themselves and are never audible to the living.
-  if (player.isAlive === false) {
+  // The dead talk among themselves and are never audible to the living, until
+  // the game is over and there is nothing left to give away.
+  if (player.isAlive === false && playing) {
     return { channel: CHANNELS.DEAD, canPublish: true, reason: 'dead chat' };
   }
 
@@ -65,6 +75,13 @@ function resolveVoiceGrant(snapshot, userId) {
         return { channel: CHANNELS.TOWN, canPublish: true, reason: 'defending' };
       }
       return { channel: CHANNELS.TOWN, canPublish: false, reason: 'listening to the defense' };
+
+    // Out on the station everyone shares a channel, and each client plays only
+    // the people near enough to hear. The host can have silence instead.
+    case 'roaming':
+      return snapshot.settings?.deadlockVoice === false
+        ? { channel: CHANNELS.TOWN, canPublish: false, reason: 'quiet until a meeting' }
+        : { channel: CHANNELS.TOWN, canPublish: true, reason: 'whoever is near' };
 
     case 'day_discussion':
     case 'voting':

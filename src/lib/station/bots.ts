@@ -10,7 +10,7 @@
 import type { StationHost } from './host';
 import { canSee, placeAt, slide } from './geometry';
 import { findPath } from './nav';
-import { getConsole, getStationRoom } from '../../data/stationMaps';
+import { getConsole, getStationRoom, sayRoom } from '../../data/stationMaps';
 import { chanceOf } from '../../data/stationRoles';
 import {
   BODY_RANGE, BUTTON_RANGE, KILL_RANGE, REPORT_RANGE, SHOT_RANGE, TOUCH_RANGE, VENT_RANGE, WALK_SPEED,
@@ -26,6 +26,7 @@ type Goal =
   | { kind: 'eat'; id: string }
   | { kind: 'lie' }
   | { kind: 'button' }
+  | { kind: 'cams' }
   | { kind: 'roam' }
   | { kind: 'hunt'; id: string; until: number }
   | { kind: 'vent'; id: string };
@@ -37,6 +38,8 @@ interface Sighting {
   at: number;
   place: string;
   with: string[];
+  /** On a screen, not in person. */
+  cam: boolean;
 }
 
 interface Brain {
@@ -53,7 +56,7 @@ interface Brain {
   /** Places visited this round, newest last. */
   trail: Array<{ place: string; doing: string | null }>;
   /** Things it watched happen. Not opinions. */
-  witnessed: Array<{ who: string; what: Deed; victim: string | null; place: string }>;
+  witnessed: Array<{ who: string; what: Deed; victim: string | null; place: string; cam: boolean }>;
   /** A body it saw, in case the body is not there later. */
   corpse: { id: string; place: string } | null;
   /** Who it found lying on the floor, very much alive. */
@@ -160,12 +163,19 @@ export class StationBots {
       case 'eat': return `Going to eat ${this.name(goal.id)}'s body`;
       case 'lie': return 'Looking for a spot to play dead';
       case 'button': return 'Heading for the emergency button';
+      case 'cams': return 'Going to look at the cameras';
       case 'hunt': return `Hunting ${this.name(goal.id)}`;
       case 'vent': return 'Making for a vent';
       case 'roam': return end ? `Walking to ${placeAt(host.map, end.x, end.y).name}` : 'Wandering';
       default:
         return b.bodyNoticedAt && b.corpse ? `Staring at ${this.name(b.corpse.id)}'s body` : 'Looking around';
     }
+  }
+
+  /** Whether it is still sitting at the screens. */
+  atCams(id: string): boolean {
+    const b = this.brains[id];
+    return b?.goal?.kind === 'cams' && b.path.length === 0;
   }
 
   /** The way it means to walk from here. */
@@ -220,7 +230,7 @@ export class StationBots {
 
   private stand(id: string, b: Brain) {
     const p = this.host.state!.pose[id];
-    const busy = b.goal && ['task', 'fake', 'fix'].includes(b.goal.kind) && b.path.length === 0;
+    const busy = b.goal && ['task', 'fake', 'fix', 'cams'].includes(b.goal.kind) && b.path.length === 0;
     const lying = b.lyingUntil > Date.now();
     this.host.setPose(id, p.x, p.y, busy ? 270 : p.f, lying ? 3 : busy ? 2 : 0);
   }
@@ -325,8 +335,14 @@ export class StationBots {
       case 'button':
         if (!host.act(id, 'DL_MEETING', { bodyId: null })) this.idle(b, now, 1500, 3000);
         return;
+      case 'cams':
+        if (!host.act(id, 'DL_CAMS', { on: true })) { this.idle(b, now); return; }
+        if (b.trail.length > 0) b.trail[b.trail.length - 1].doing = 'the cameras';
+        b.waitUntil = now + rand(9000, 17000);
+        b.after = () => { host.act(id, 'DL_CAMS', { on: false }); this.idle(b, Date.now(), 300, 1500); };
+        return;
       case 'vent': {
-        if (this.crowd(id).length > 0 || !host.act(id, 'DL_VENT', { ventId: goal.id })) { this.idle(b, now); return; }
+        if (this.crowd(id).length > 0 || this.onFilm(b, host.state!.pose[id]) || !host.act(id, 'DL_VENT', { ventId: goal.id })) { this.idle(b, now); return; }
         b.goal = null;
         b.ventUntil = now + rand(1200, 2600);
         return;
@@ -368,6 +384,13 @@ export class StationBots {
       return;
     }
 
+    // Seen on a screen, so it is still a walk away.
+    const found = b.corpse && s.bodies.find(c => c.playerId === b.corpse!.id);
+    if (found) {
+      this.go(id, b, { kind: 'body', id: found.playerId }, { x: found.x, y: found.y });
+      if (b.goal) return;
+    }
+
     // It has seen something it cannot un-see and there is no body to report.
     const [bx, by] = host.map.button;
     const vanished = b.corpse && !s.bodies.some(c => c.playerId === b.corpse!.id);
@@ -380,6 +403,7 @@ export class StationBots {
 
     const todo = host.works(id) ? (s.tasks[id] ?? []).filter(t => !(s.done[id] ?? []).includes(t)) : [];
     if (!host.works(id) && Math.random() < 0.7) { this.pretend(id, b); return; }
+    if (this.camsFree() && Math.random() < (todo.length > 0 ? 0.06 : 0.3)) { this.goToCams(id, b); return; }
     if (todo.length > 0 && Math.random() < 0.78 - 0.16 * this.crowding) {
       const p = s.pose[id];
       // Usually the nearest one, so routes look like routes.
@@ -396,6 +420,23 @@ export class StationBots {
   private roam(id: string, b: Brain) {
     const [x, y] = pick(this.host.map.rooms).centre;
     this.go(id, b, { kind: 'roam' }, { x: x + rand(-70, 70), y: y + rand(-40, 40) });
+  }
+
+  /** One pair of eyes is enough, and dead screens are no use to anybody. */
+  private camsFree(): boolean {
+    const s = this.host.state!;
+    return s.atCams.length === 0 && s.sabotage?.kind !== 'lights'
+      && !Object.values(this.brains).some(b => b.goal?.kind === 'cams');
+  }
+
+  private goToCams(id: string, b: Brain) {
+    const { x, y } = this.host.map.monitor;
+    this.go(id, b, { kind: 'cams' }, { x: x + rand(-14, 14), y: y + 32 + rand(0, 8) });
+  }
+
+  /** Impostors can see the light on a camera too. The odd one forgets to look up. */
+  private onFilm(b: Brain, at: Spot): boolean {
+    return b.mood > 0.12 && this.host.filmed(at.x, at.y);
   }
 
   /** Stands at a console with nothing to do there. */
@@ -461,6 +502,8 @@ export class StationBots {
         return;
       }
     }
+    // As good a place as any to be found minding your own business.
+    if (this.camsFree() && Math.random() < 0.06) { this.goToCams(id, b); return; }
     this.pretend(id, b);
   }
 
@@ -505,15 +548,21 @@ export class StationBots {
     const { host } = this;
     const s = host.state!;
     const visible = this.crowd(id);
-    for (const o of visible) {
+    const onScreen = s.atCams.includes(id)
+      ? this.living().filter(o => o !== id && !visible.includes(o) && s.pose[o] && !s.vent[o]
+        && host.watches(id, s.pose[o].x, s.pose[o].y))
+      : [];
+    const everyone = [...visible, ...onScreen];
+    for (const o of everyone) {
       const p = s.pose[o];
       // It remembers the face it saw, which is not always the right one.
       const face = host.faceOf(o);
       b.seen[face] = {
         at: now,
         place: placeAt(host.map, p.x, p.y).name,
-        with: visible.filter(q => q !== o && Math.hypot(s.pose[q].x - p.x, s.pose[q].y - p.y) < 230)
+        with: everyone.filter(q => q !== o && Math.hypot(s.pose[q].x - p.x, s.pose[q].y - p.y) < 230)
           .map(q => host.faceOf(q)),
+        cam: onScreen.includes(o),
       };
       if (p.a === 3 && !b.actors.includes(face)) {
         b.actors.push(face);
@@ -522,7 +571,7 @@ export class StationBots {
       }
     }
 
-    const body = s.bodies.find(c => host.sees(id, c.x, c.y));
+    const body = s.bodies.find(c => host.sees(id, c.x, c.y) || host.watches(id, c.x, c.y));
 
     if (host.isImpostor(id)) {
       this.useAbility(id, b, visible, now);
@@ -553,7 +602,7 @@ export class StationBots {
         // The beat it takes to understand what you are looking at.
         b.waitUntil = now + rand(500, 1300);
         // Whoever is standing over a body has some explaining to do.
-        for (const o of visible) {
+        for (const o of everyone) {
           if (Math.hypot(s.pose[o].x - body.x, s.pose[o].y - body.y) < 260) this.doubt(b, host.faceOf(o), 34);
         }
       } else if (now >= b.waitUntil) {
@@ -644,7 +693,7 @@ export class StationBots {
     const me = s.pose[id];
     const crew = visible.filter(o => !host.isImpostor(o));
 
-    if (crew.length !== 1) {
+    if (crew.length !== 1 || this.onFilm(b, s.pose[crew[0]])) {
       // Somebody else is watching. Act natural.
       if (b.goal?.kind === 'hunt') this.idle(b, now, 300, 1200);
       return;
@@ -689,7 +738,8 @@ export class StationBots {
     b.after = null;
     b.waitUntil = now + rand(150, 600);
     const vent = host.map.vents
-      .filter(v => Math.hypot(v.x - p.x, v.y - p.y) < 420 && canSee(host.geo, p.x, p.y, v.x, v.y, host.shut()))
+      .filter(v => Math.hypot(v.x - p.x, v.y - p.y) < 420 && !this.onFilm(b, v)
+        && canSee(host.geo, p.x, p.y, v.x, v.y, host.shut()))
       .sort((a, c) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(c.x - p.x, c.y - p.y))[0];
     if (vent && Math.random() < 0.6) {
       this.go(id, b, { kind: 'vent', id: vent.id }, { x: vent.x, y: vent.y });
@@ -713,7 +763,7 @@ export class StationBots {
       && Math.hypot(s.pose[o].x - here.x, s.pose[o].y - here.y) < 420
       && canSee(host.geo, here.x, here.y, s.pose[o].x, s.pose[o].y, host.shut()));
     const justKilledHere = b.kills.some(k => k.place === placeAt(host.map, here.x, here.y).name && now - k.at < 20_000);
-    if (watched || justKilledHere) {
+    if (watched || justKilledHere || (evil && this.onFilm(b, here) && Math.random() < 0.7)) {
       const p = s.pose[id];
       host.act(id, 'DL_VENT', { ventId: pick(here.links) });
       b.ventUntil = now + rand(900, 2200);
@@ -776,10 +826,12 @@ export class StationBots {
     const who = as ?? host.faceOf(whoId);
     for (const id of this.living()) {
       if (id === whoId || (id === victim && what !== 'morph') || !players[id].isBot || host.isImpostor(id)) continue;
-      if (host.state!.vent[id] || !host.sees(id, x, y)) continue;
+      if (host.state!.vent[id]) continue;
+      const cam = !host.sees(id, x, y);
+      if (cam && !host.watches(id, x, y)) continue;
       const b = (this.brains[id] ??= this.fresh());
       const place = placeAt(host.map, x, y).name;
-      b.witnessed.push({ who, what, victim, place });
+      b.witnessed.push({ who, what, victim, place, cam });
       // It knows perfectly well that it did not do that itself.
       if (who === id) continue;
       b.suspicion[who] = what === 'vent' && this.engineerAbout() ? Math.max(62, b.suspicion[who] ?? 0) : 100;
@@ -813,6 +865,7 @@ export class StationBots {
       const route = stops.map(t => (t.doing ? `${t.place} (${t.doing})` : t.place)).join(', then ');
       const lastWork = [...b.trail].reverse().find(t => t.doing);
       const where = lastWork ?? stops[stops.length - 1];
+      const job = !lastWork?.doing ? '' : lastWork.doing === 'the cameras' ? ' at the cameras' : ` on "${lastWork.doing}"`;
 
       note(bodyId
         ? `Meeting: ${id === callerId ? 'you' : at(callerId)} reported ${at(bodyId)}'s body in ${bodyPlace}.`
@@ -828,8 +881,8 @@ export class StationBots {
         const mates = host.state!.impostorIds.filter(i => i !== id);
         if (mates.length) note(`Your fellow impostor is ${mates.map(at).join(', ')}. Never accuse them.`);
         const alibi = pick(host.map.consoles.filter(c =>
-          !b.kills.some(k => k.place === getStationRoom(c.roomId, host.map)?.name)));
-        const place = getStationRoom(alibi.roomId, host.map)?.name;
+          !b.kills.some(k => k.place === sayRoom(getStationRoom(c.roomId, host.map)))));
+        const place = sayRoom(getStationRoom(alibi.roomId, host.map));
         note(`Your story: you were in ${place}, doing "${alibi.name}".`);
         lines.push(`I was in ${place}, "${alibi.name}". Saw nobody.`);
         const fall = this.living().filter(o => !host.isImpostor(o) && o !== callerId);
@@ -864,7 +917,7 @@ export class StationBots {
             + (withThem.length ? `, with ${withThem.map(at).join(' and ')}.` : ', alone.'));
           for (const o of withThem) this.doubt(b, o, 32);
           lines.push(withThem.length
-            ? `Last I saw ${at(bodyId)} was ${victim.place}, with ${at(withThem[0])}.`
+            ? `Last I saw ${at(bodyId)} was in ${victim.place}, with ${at(withThem[0])}.`
             : `I saw ${at(bodyId)} alone in ${victim.place} not long ago.`);
         }
         const nearby = Object.entries(b.seen)
@@ -881,13 +934,13 @@ export class StationBots {
         .sort((x, y) => y[1].at - x[1].at)
         .slice(0, 4);
       if (others.length) {
-        note(`Seen recently: ${others.map(([o, v]) => `${at(o)} in ${v.place} (${ago(v.at)})`).join('; ')}.`);
+        note(`Seen recently: ${others.map(([o, v]) => `${at(o)} in ${v.place}${v.cam ? ' on the cameras' : ''} (${ago(v.at)})`).join('; ')}.`);
       }
       // Company is an alibi, for both of you.
       if (!evil && others[0] && where) {
-        lines.push(`I was in ${where.place}${lastWork?.doing ? ` on "${lastWork.doing}"` : ''}. ${at(others[0][0])} was in ${others[0][1].place}.`);
+        lines.push(`I was in ${where.place}${job}. ${at(others[0][0])} was in ${others[0][1].place}.`);
       } else if (!evil && where) {
-        lines.push(`I was in ${where.place}${lastWork?.doing ? ` on "${lastWork.doing}"` : ''}. Did not see anyone.`);
+        lines.push(`I was in ${where.place}${job}. Did not see anyone.`);
       }
       if (bodyId && id === callerId) lines.unshift(`Found ${at(bodyId)} in ${bodyPlace}. Who was near there?`);
       if (!bodyId && id !== callerId) lines.push(`${at(callerId)}, why the button?`);
@@ -899,31 +952,32 @@ export class StationBots {
   /** What a witness knows, and how it would say it. */
   private testimony(w: Brain['witnessed'][number], at: (id: string) => string): [string, string] {
     const who = at(w.who);
+    const where = `in ${w.place}${w.cam ? ', on the cameras' : ''}`;
     switch (w.what) {
       case 'kill':
         return [
-          `You SAW ${who} kill ${at(w.victim!)} in ${w.place}. Say so. Only a Sheriff who shot an impostor could explain it.`,
-          `It was ${who}. I watched them kill ${at(w.victim!)} in ${w.place}.`,
+          `You SAW ${who} kill ${at(w.victim!)} ${where}. Say so. Only a Sheriff who shot an impostor could explain it.`,
+          `It was ${who}. I watched them kill ${at(w.victim!)} ${where}.`,
         ];
       case 'morph':
         return [
-          `You SAW ${who} change into ${at(w.victim!)}, or back again, in ${w.place}. ${who} is the Mimic, an impostor. This is certain.`,
-          `${who} is a Mimic. I saw them turn into ${at(w.victim!)} in ${w.place}, vote ${who}.`,
+          `You SAW ${who} change into ${at(w.victim!)}, or back again, ${where}. ${who} is the Mimic, an impostor. This is certain.`,
+          `${who} is a Mimic. I saw them turn into ${at(w.victim!)} ${where}. Vote ${who}.`,
         ];
       case 'gone':
         return [
-          `You SAW ${who} make ${at(w.victim!)}'s body disappear in ${w.place}. They are a Cleaner or a Scavenger, not crew.`,
-          `I saw ${who} get rid of ${at(w.victim!)}'s body in ${w.place}. That is who I would vote.`,
+          `You SAW ${who} make ${at(w.victim!)}'s body disappear ${where}. They are a Cleaner or a Scavenger, not crew.`,
+          `I saw ${who} get rid of ${at(w.victim!)}'s body ${where}. That is who I would vote.`,
         ];
       default:
         return this.engineerAbout()
           ? [
-            `You SAW ${who} use a vent in ${w.place}. Impostors can, and so can the Engineer. Ask them.`,
-            `${who} came through a vent in ${w.place}. I saw it. Engineer or impostor?`,
+            `You SAW ${who} use a vent ${where}. Impostors can, and so can the Engineer. Ask them.`,
+            `${who} came through a vent ${where}. I saw it. Engineer or impostor?`,
           ]
           : [
-            `You SAW ${who} use a vent in ${w.place}. Only impostors can. This is certain.`,
-            `${who} came through a vent in ${w.place}. I saw it.`,
+            `You SAW ${who} use a vent ${where}. Only impostors can. This is certain.`,
+            `${who} came through a vent ${where}. I saw it.`,
           ];
     }
   }
@@ -958,9 +1012,10 @@ export class StationBots {
 
   /** A Jester's idea of an alibi. */
   private nonsense(bodyId: string | null, at: (id: string) => string): string[] {
+    const [a, b] = [...this.host.map.rooms].sort(() => Math.random() - 0.5);
     const lines = [
       'I was around. Does it matter where exactly?',
-      'I may have been in Storage. Or the Bridge. One of those.',
+      `I may have been in ${sayRoom(a)}. Or ${sayRoom(b)}. One of those.`,
       'Why is everyone looking at me?',
     ];
     if (bodyId) lines.push(`I may have walked past ${at(bodyId)}. I did not think it was important.`);

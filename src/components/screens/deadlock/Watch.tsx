@@ -8,14 +8,17 @@ import { useGameStore } from '../../../lib/store';
 import { networkManager } from '../../../lib/network';
 import type { Observation } from '../../../lib/network';
 import { soundManager } from '../../../lib/sound';
+import { voiceManager } from '../../../lib/voice';
 import { stationWorld } from '../../../lib/station/world';
-import { getStationRoom } from '../../../data/stationMaps';
+import { hear, SILENCE } from '../../../lib/station/hearing';
+import { getStationRoom, sayRoom } from '../../../data/stationMaps';
 import { stationRole } from '../../../data/stationRoles';
 import type { Player } from '../../../lib/types';
 import { doingNow, TONE_TEXT, toneOf } from '../../../lib/watching';
 import ConnectionBadge from '../../ConnectionBadge';
 import ExitButton from '../../ExitButton';
 import SoundToggle from '../../SoundToggle';
+import { VoiceButton } from '../../VoiceControl';
 import { useObservation } from '../../watching/useObservation';
 import WatchingChat from '../../watching/WatchingChat';
 import { Avatar } from '../../art';
@@ -167,6 +170,7 @@ function TopBar({ rounds }: { rounds: number }) {
         </span>
       </div>
       <ConnectionBadge />
+      <VoiceButton />
       <SoundToggle />
       <ExitButton />
     </header>
@@ -190,7 +194,7 @@ function SabotageAlert() {
       >
         <Icon size={22} strokeWidth={2.5} />
         {kind === 'lights' ? 'Lights out for the crew'
-          : kind === 'doors' ? `${getStationRoom(sabotage.roomId)?.name ?? 'A room'} is sealed`
+          : kind === 'doors' ? `The doors to ${sayRoom(getStationRoom(sabotage.roomId))} are shut`
           : 'Reactor meltdown'}
         <span className="font-display">{Math.max(0, Math.ceil((sabotage.endsAt - now) / 1000))}s</span>
       </p>
@@ -337,6 +341,18 @@ function useWatchView(canvasRef: React.RefObject<HTMLCanvasElement>, camera: Wat
     const ctx = canvas?.getContext('2d', { alpha: false });
     if (!canvas || !ctx) return;
     stationWorld.watching = true;
+    // You hear whoever is in the picture: beside the person you follow, or from
+    // above, where being on the left of it is being on the left.
+    voiceManager.setEars(id => {
+      const them = stationWorld.actors.get(id);
+      if (!them || them.ghost) return SILENCE;
+      const near = followed.current ? stationWorld.actors.get(followed.current) : null;
+      if (near) return hear(stationWorld.geo, near, them, stationWorld.shutNow());
+      const across = ((them.x - camera.x) * camera.scale) / (canvas.clientWidth / 2);
+      const down = ((them.y - camera.y) * camera.scale) / (canvas.clientHeight / 2);
+      if (Math.abs(across) > 1 || Math.abs(down) > 1) return SILENCE;
+      return { volume: Math.min(1, 0.45 + camera.scale * 0.6), muffled: false, pan: across * 0.6 };
+    });
     const scene = new StationScene(stationWorld);
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let frame = 0;
@@ -369,6 +385,7 @@ function useWatchView(canvasRef: React.RefObject<HTMLCanvasElement>, camera: Wat
       if (!station?.state) return;
       const id = followed.current;
       const actor = id ? stationWorld.actors.get(id) ?? null : null;
+      camera.visit(stationWorld.map);
       camera.step(dt, w, h, actor, !!calm?.matches);
 
       const state = useGameStore.getState();
@@ -379,6 +396,7 @@ function useWatchView(canvasRef: React.RefObject<HTMLCanvasElement>, camera: Wat
         players: state.players,
         deadlock: state.deadlock,
         calm: !!calm?.matches,
+        speaking: voiceManager.getStatus().speaking,
         watch: {
           camera,
           station: station.state,
@@ -391,6 +409,7 @@ function useWatchView(canvasRef: React.RefObject<HTMLCanvasElement>, camera: Wat
     return () => {
       cancelAnimationFrame(frame);
       stationWorld.watching = false;
+      voiceManager.setEars(null);
       stationWorld.reset();
     };
   }, [canvasRef, camera]);

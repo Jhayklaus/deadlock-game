@@ -41,6 +41,15 @@ function App() {
   useSoundtrack();
 
   useEffect(() => {
+    // Refreshed while still knocking: we were never let in, so there is nothing
+    // to go back to but the door, with the code already in hand.
+    if (uiScreen === 'in_lobby' && !hostId) {
+      const store = useGameStore.getState();
+      store.resetForNewRoom();
+      store.setPendingJoinCode(roomCode);
+      store.setUiScreen('pre_join');
+    }
+
     const savedId = myId || undefined;
     networkManager.initialize(savedId, (id) => {
       console.log('Network initialized with ID:', id);

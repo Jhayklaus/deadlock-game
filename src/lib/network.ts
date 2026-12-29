@@ -131,6 +131,8 @@ class NetworkManager {
   /** An unanswered join, retried until the host acknowledges it. */
   private pendingJoin: { hostId: string; playerName: string; attempts: number } | null = null;
   private joinRetry: ReturnType<typeof setTimeout> | null = null;
+  /** The name on a room we asked for and the server has not opened yet. */
+  private pendingHost: string | null = null;
   private static readonly JOIN_RETRY_MS = 2500;
   private static readonly JOIN_ATTEMPTS = 6;
 
@@ -455,6 +457,11 @@ class NetworkManager {
     this.socket.on('registered', (id: string) => {
       console.log('My ID is: ' + id);
       useGameStore.getState().setMyId(id);
+      // Asked for a room before the server knew us, or lost it on the way.
+      if (this.pendingHost !== null) {
+          this.socket?.emit('host_game', id);
+          return;
+      }
       if (onOpen) onOpen(id);
 
       // Restore Host Timers
@@ -488,7 +495,11 @@ class NetworkManager {
       }
     });
 
+    this.socket.on('host_success', () => this.openRoom());
+
     this.socket.on('player_joined', ({ senderId, name }: { senderId: string, name: string }) => {
+        // Somebody the server had not met yet. They ask again once it has.
+        if (!senderId) return;
         // Handle as if we received a JOIN message
         const msg: NetworkMessage = {
             type: 'JOIN',
@@ -1021,6 +1032,7 @@ class NetworkManager {
     this.stopStateSync();
     this.stopPhaseWatchdog();
     this.clearPendingJoin();
+    this.pendingHost = null;
     if (this.socket) {
       // Distinguish quitting from dropping out, so the server releases our
       // place instead of holding it open and restoring us on the next load.
@@ -1032,34 +1044,56 @@ class NetworkManager {
 
   // Host a game
   hostGame(playerName: string) {
-    const myId = useGameStore.getState().myId;
-    if (!myId || !this.socket) return;
+    if (!this.socket) return;
 
     // A new room starts empty. Without this the previous game's phase, winner
     // and roster were still in the store, so the fresh lobby rendered the last
     // game's result.
     useGameStore.getState().resetForNewRoom();
     this.resetHostState();
+    this.clearPendingJoin();
+    this.roomId = null;
 
-    this.socket.emit('host_game', myId);
+    // The server may still be asleep. This used to give up in silence when it
+    // was, and leave the host in a lobby with no room behind it, for good. The
+    // name is kept until the room is open, and asked for again on registering.
+    this.pendingHost = playerName;
+    const myId = useGameStore.getState().myId;
+    if (myId && this.socket.connected) this.socket.emit('host_game', myId);
+  }
 
-    this.socket.once('host_success', () => {
-        useGameStore.getState().setHostId(myId);
-        useGameStore.getState().addPlayer({
-            id: myId,
-            name: playerName,
-            isHost: true,
-            isOnline: true,
-            isAlive: true,
-            face: freeFace({}, savedFace()),
-        });
-        // The room code is this id for the room's whole life, even if the
-        // host changes later.
-        this.roomId = myId;
-        useGameStore.getState().setRoomCode(myId);
-        this.startStateSync();
-        this.startPhaseWatchdog();
+  /** The server has opened the room we asked for. */
+  private openRoom() {
+    const store = useGameStore.getState();
+    const myId = store.myId;
+    if (this.pendingHost === null || !myId) return;
+    store.setHostId(myId);
+    store.addPlayer({
+        id: myId,
+        name: this.pendingHost,
+        isHost: true,
+        isOnline: true,
+        isAlive: true,
+        face: freeFace({}, savedFace()),
     });
+    this.pendingHost = null;
+    // The room code is this id for the room's whole life, even if the
+    // host changes later.
+    this.roomId = myId;
+    store.setRoomCode(myId);
+    this.startStateSync();
+    this.startPhaseWatchdog();
+  }
+
+  /** Gives up on a room that has not opened, or not answered. */
+  cancelEntry() {
+    this.pendingHost = null;
+    this.clearPendingJoin();
+    this.roomId = null;
+    if (this.socket?.connected) this.socket.emit('leave_room');
+    const store = useGameStore.getState();
+    store.resetForNewRoom();
+    store.setError(null);
   }
 
   /**
@@ -1231,9 +1265,13 @@ class NetworkManager {
         this.resetHostState();
     }
 
+    this.pendingHost = null;
     this.roomId = hostId;
     useGameStore.getState().setRoomCode(hostId);
-    this.socket.emit('join_game', { hostId, playerName });
+    // Never before we are connected: the message would wait in a queue and go
+    // out ahead of our name, and the host would be sent a player with no id.
+    // Connecting asks for the room itself.
+    if (this.socket.connected) this.socket.emit('join_game', { hostId, playerName });
 
     // A join is announced to the host with a single message. If the host's
     // connection happens to be down at that moment — a blip of a couple of
@@ -1249,6 +1287,12 @@ class NetworkManager {
     this.joinRetry = setTimeout(() => {
       const pending = this.pendingJoin;
       if (!pending || !this.socket) return;
+
+      // Our own connection is not up yet, so nobody has been asked anything.
+      if (!this.socket.connected) {
+        this.scheduleJoinRetry();
+        return;
+      }
 
       pending.attempts += 1;
       // One silent retry is normal. Past that, say something: a sleeping relay

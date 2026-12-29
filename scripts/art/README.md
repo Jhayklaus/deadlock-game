@@ -28,5 +28,5 @@ cd scripts/art
 that names it. **A new face** needs one in `cast.py` and a line in
 `src/lib/faces.ts`.
 
-`RammettoOne.ttf` is the title typeface, by Vernon Adams, used under the
+`RammettoOne.ttf` is the title typeface, by The Rammetto Project Authors, used under the
 [SIL Open Font License](https://openfontlicense.org).

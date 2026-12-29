@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import { Bot, Crown, Play, Plus, Settings, Shuffle, X } from 'lucide-react';
 import { useLobbyState } from '../../hooks/useLobbyState';
 import { networkManager } from '../../lib/network';
+import { useGameStore } from '../../lib/store';
 import { faceOf, takenFaces } from '../../lib/faces';
 import { GAME_LOBBY, GAME_NAMES } from '../../data/games';
 import { getMode } from '../../modes/registry';
@@ -14,10 +15,17 @@ import HostSeat from '../watching/HostSeat';
 import { Avatar, Scene } from '../art';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import OpeningDoor from './OpeningDoor';
 import FacePicker from '../game/FacePicker';
 
-/** Where a room gathers, whichever game it is about to play. */
+/** The lobby, once there is a room to have one in. */
 export default function LobbyRoom() {
+  const inRoom = useGameStore(s => !!s.hostId);
+  return inRoom ? <Lobby /> : <OpeningDoor />;
+}
+
+/** Where a room gathers, whichever game it is about to play. */
+function Lobby() {
   const {
     myId, players, isHost, gameMode,
     isSettingsOpen, setIsSettingsOpen,
